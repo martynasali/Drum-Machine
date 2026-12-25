@@ -13,8 +13,7 @@ import { createSequencerStore } from './store/sequencerStore';
 
 // Drive Tone's clock manually in jsdom. Playwright covers real audio output.
 const audio = vi.hoisted(() => ({
-  metal: vi.fn(),
-  pluck: vi.fn(),
+  hit: vi.fn(),
   transport: {
     start: vi.fn(),
     stop: vi.fn(),
@@ -29,29 +28,35 @@ const audio = vi.hoisted(() => ({
   tick: vi.fn<(time: number, step: number) => void>(),
 }));
 
-vi.mock('tone', () => {
-  class Synth {
-    dispose = vi.fn();
+vi.mock('./audio/DrumVoice', () => ({
+  DrumVoice: class {
+    constructor(private instrument: string) {}
     connect() {
       return this;
     }
-  }
+    trigger(time: number, pitch: number, tone: number, decay: number) {
+      audio.hit(this.instrument, time, pitch, tone, decay);
+    }
+    choke = vi.fn();
+    dispose = vi.fn();
+  },
+}));
 
+vi.mock('tone', () => {
   return {
+    WaveShaper: class {
+      toDestination() {
+        return this;
+      }
+      dispose = vi.fn();
+    },
     PanVol: class {
       pan = { linearRampTo: vi.fn() };
       volume = { linearRampTo: vi.fn() };
       dispose = vi.fn();
-      toDestination() {
+      connect() {
         return this;
       }
-    },
-    MembraneSynth: Synth,
-    MetalSynth: class extends Synth {
-      triggerAttackRelease = audio.metal;
-    },
-    PluckSynth: class extends Synth {
-      triggerAttackRelease = audio.pluck;
     },
     start: vi.fn().mockResolvedValue(undefined),
     getDraw: () => ({ schedule: audio.schedule }),
@@ -68,19 +73,30 @@ vi.mock('tone', () => {
   };
 });
 
+// jsdom does not implement native dialog open/close yet.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   audio.transport.getTicksAtTime.mockReturnValue(0);
 });
 
-test('renders four 16-step tracks and toggles a beat independently', () => {
+test('renders eight 16-step tracks and toggles a beat independently', () => {
   render(<App />);
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
   const rows = screen.getAllByRole('group', { name: /^Track \d+$/ });
-  expect(rows).toHaveLength(4);
+  expect(rows).toHaveLength(8);
   const pads = rows.flatMap((row) => {
-    const buttons = within(row).getAllByRole('button');
+    const buttons = within(row).getAllByRole('button', { name: /^\d+$/ });
     expect(buttons.map((button) => button.textContent)).toEqual(
       Array.from({ length: 16 }, (_, index) => String(index + 1)),
     );
@@ -95,7 +111,70 @@ test('renders four 16-step tracks and toggles a beat independently', () => {
   for (const pad of pads) expect(pad).toHaveAttribute('aria-pressed', 'false');
 });
 
-test('pitch edits transpose the metal and pluck voices independently', async () => {
+test('previews each synth with its own sound controls without starting or editing the pattern', async () => {
+  const store = createSequencerStore();
+  render(<Sequencer store={store} />);
+  const edits = screen.getAllByRole('button', { name: /^Edit / });
+  const names = [
+    'Kick',
+    'Snare',
+    'Clap',
+    'Closed hat',
+    'Open hat',
+    'Tom',
+    'Rimshot',
+    'Percussion',
+  ];
+  expect(edits).toHaveLength(names.length);
+  expect(audio.hit).not.toHaveBeenCalled();
+  for (const [index, edit] of edits.entries()) {
+    expect(edit).toHaveAccessibleName('Edit ' + names[index]);
+    fireEvent.click(edit);
+    const dialog = within(screen.getByRole('dialog', { name: names[index] }));
+    const control = (name: string) =>
+      dialog.getByRole('slider', { name: 'Track ' + (index + 1) + ' ' + name });
+    expect(control('tone')).toHaveValue('50');
+    expect(control('decay')).toHaveValue('50');
+    if (index === 0) {
+      fireEvent.change(control('tone'), { target: { value: '71' } });
+      fireEvent.change(control('decay'), { target: { value: '22' } });
+    }
+    const tracks = store.getState().tracks;
+    await act(async () => {
+      fireEvent.click(
+        dialog.getByRole('button', { name: 'Preview ' + names[index] }),
+      );
+    });
+    expect(audio.hit).toHaveBeenLastCalledWith(
+      tracks[index].instrument,
+      expect.any(Number),
+      0,
+      index === 0 ? 71 : 50,
+      index === 0 ? 22 : 50,
+    );
+    expect(store.getState().tracks).toBe(tracks);
+    fireEvent.click(dialog.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  }
+  expect(audio.hit).toHaveBeenCalledTimes(8);
+  expect(audio.transport.start).not.toHaveBeenCalled();
+});
+
+test('preview respects mute and solo while the editor is open', () => {
+  const store = createSequencerStore();
+  render(<Sequencer store={store} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Edit Kick' }));
+  const preview = screen.getByRole('button', { name: 'Preview Kick' });
+  const { toggleMute, toggleSolo } = store.getState();
+  act(() => toggleSolo('snare'));
+  expect(preview).toBeDisabled();
+  act(() => toggleSolo('kick'));
+  expect(preview).toBeEnabled();
+  act(() => toggleMute('kick'));
+  expect(preview).toBeDisabled();
+});
+
+test('pitch edits transpose the clap and closed hat independently', async () => {
   render(<App />);
   for (const track of [3, 4]) {
     const row = screen.getByRole('group', { name: `Track ${track}` });
@@ -107,14 +186,9 @@ test('pitch edits transpose the metal and pluck voices independently', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
   await waitFor(() => expect(audio.transport.start).toHaveBeenCalledOnce());
 
-  // Hz for C3 raised 225 cents and unmodified C2.
   audio.tick(1, 0);
-  expect(audio.metal).toHaveBeenCalledWith(
-    expect.closeTo(148.96811, 4),
-    0.3,
-    1,
-  );
-  expect(audio.pluck).toHaveBeenCalledWith(expect.closeTo(65.40639, 4), 0.3, 1);
+  expect(audio.hit).toHaveBeenCalledWith('clap', 1, 2.25, 50, 50);
+  expect(audio.hit).toHaveBeenCalledWith('closedHat', 1, 0, 50, 50);
 
   fireEvent.change(screen.getByRole('slider', { name: 'Track 4 pitch' }), {
     target: { value: '-0.5' },
@@ -124,12 +198,8 @@ test('pitch edits transpose the metal and pluck voices independently', async () 
   });
   expect(audio.transport.bpm.value).toBe(120);
   audio.tick(5, 0);
-  expect(audio.metal).toHaveBeenCalledWith(
-    expect.closeTo(148.96811, 4),
-    0.3,
-    5,
-  );
-  expect(audio.pluck).toHaveBeenCalledWith(expect.closeTo(63.5444, 4), 0.3, 5);
+  expect(audio.hit).toHaveBeenCalledWith('clap', 5, 2.25, 50, 50);
+  expect(audio.hit).toHaveBeenCalledWith('closedHat', 5, -0.5, 50, 50);
   expect(audio.transport.start).toHaveBeenCalledOnce();
 });
 
@@ -141,8 +211,8 @@ test('reordering live tracks keeps pads, pitch and audio on the same instrument'
       'button',
       { name: '1' },
     );
-  fireEvent.click(pad(4));
-  fireEvent.change(screen.getByRole('slider', { name: 'Track 4 pitch' }), {
+  fireEvent.click(pad(8));
+  fireEvent.change(screen.getByRole('slider', { name: 'Track 8 pitch' }), {
     target: { value: '2' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -156,17 +226,13 @@ test('reordering live tracks keeps pads, pitch and audio on the same instrument'
     '2',
   );
   audio.tick(1, 0);
-  expect(audio.pluck).toHaveBeenCalledWith(expect.closeTo(73.41619, 4), 0.3, 1);
+  expect(audio.hit).toHaveBeenCalledWith('percussion', 1, 2, 50, 50);
 
   fireEvent.click(pad(1));
   fireEvent.click(pad(2));
   audio.tick(2, 0);
-  expect(audio.pluck).toHaveBeenCalledOnce();
-  expect(audio.metal).toHaveBeenCalledWith(
-    expect.closeTo(130.81278, 4),
-    0.3,
-    2,
-  );
+  expect(audio.hit).toHaveBeenCalledTimes(2);
+  expect(audio.hit).toHaveBeenLastCalledWith('rimshot', 2, 0, 50, 50);
   expect(audio.transport.start).toHaveBeenCalledOnce();
   unmount();
   expect(audio.transport.stop).toHaveBeenCalledOnce();
@@ -235,7 +301,7 @@ test('the playhead follows scheduled hits and rests without moving focus or chan
   expect(pad).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('recording captures three independent knob lanes and Stop disarms the next take', async () => {
+test('recording captures independent knob lanes and Stop disarms the next take', async () => {
   const store = createSequencerStore();
   render(<Sequencer store={store} />);
   const record = screen.getByRole('button', { name: 'Record' });
@@ -255,33 +321,54 @@ test('recording captures three independent knob lanes and Stop disarms the next 
   fireEvent.change(volume, { target: { value: '-18' } });
   expect(volume).toHaveValue('-18');
   fireEvent.change(pan, { target: { value: '0.75' } });
-  fireEvent.change(pitch, { target: { value: '-3.17' } });
+  const edit = screen.getByRole('button', { name: 'Edit Kick' });
+  fireEvent.click(edit);
+  const editor = within(screen.getByRole('dialog'));
+  fireEvent.change(editor.getByRole('slider', { name: 'Track 1 pitch' }), {
+    target: { value: '-3.17' },
+  });
+  const tone = editor.getByRole('slider', { name: 'Track 1 tone' });
+  const decay = editor.getByRole('slider', { name: 'Track 1 decay' });
+  fireEvent.change(tone, { target: { value: '21' } });
+  fireEvent.change(decay, { target: { value: '93' } });
+  fireEvent.click(editor.getByRole('button', { name: 'Done' }));
   fireEvent.click(record);
   expect(record).toHaveAttribute('aria-pressed', 'false');
   const recorded = store.getState().tracks[0].automation;
   expect(recorded.volumeDb?.at(-1)).toEqual({ tick: 48, value: -18 });
   expect(recorded.pan?.at(-1)).toEqual({ tick: 48, value: 0.75 });
   expect(recorded.pitch?.at(-1)).toEqual({ tick: 48, value: -3.17 });
+  expect(recorded.tone?.at(-1)).toEqual({ tick: 48, value: 21 });
+  expect(recorded.decay?.at(-1)).toEqual({ tick: 48, value: 93 });
   expect(store.getState().tracks[1].automation).toEqual({});
 
   // Move the audio clock across the loop boundary, then back to the edits.
+  fireEvent.click(edit);
+  const playback = within(screen.getByRole('dialog'));
+  const replayTone = playback.getByRole('slider', { name: 'Track 1 tone' });
+  const replayDecay = playback.getByRole('slider', { name: 'Track 1 decay' });
   const checkFrame = (ticks: number, levels: string[]) => {
     audio.transport.getTicksAtTime.mockReturnValue(ticks);
     return waitFor(() => {
       expect(volume).toHaveValue(levels[0]);
       expect(pan).toHaveValue(levels[1]);
       expect(pitch).toHaveValue(levels[2]);
+      expect(replayTone).toHaveValue(levels[3]);
+      expect(replayDecay).toHaveValue(levels[4]);
     });
   };
-  await checkFrame(192, ['-18', '0.75', '-3.17']);
-  await checkFrame(1536, ['0', '0', '0']);
-  await checkFrame(1728, ['-18', '0.75', '-3.17']);
+  await checkFrame(192, ['-18', '0.75', '-3.17', '21', '93']);
+  await checkFrame(1536, ['0', '0', '0', '50', '50']);
+  await checkFrame(1728, ['-18', '0.75', '-3.17', '21', '93']);
+  fireEvent.click(playback.getByRole('button', { name: 'Done' }));
   fireEvent.click(
     screen.getByRole('button', { name: 'Clear Track 1 volume automation' }),
   );
   expect(store.getState().tracks[0].automation).toEqual({
     pan: recorded.pan,
     pitch: recorded.pitch,
+    tone: recorded.tone,
+    decay: recorded.decay,
   });
   fireEvent.click(record);
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));

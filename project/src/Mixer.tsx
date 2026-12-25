@@ -1,7 +1,16 @@
-import { memo, useEffect, useEffectEvent, useState } from 'react';
+import { VoiceWaveform } from './VoiceWaveform';
+import {
+  memo,
+  useLayoutEffect,
+  useRef,
+  useEffect,
+  useEffectEvent,
+  useState,
+} from 'react';
 import { Knob } from './Knob';
 import { useStore } from 'zustand';
 import {
+  instrumentNames,
   minVolumeDb,
   maxVolumeDb,
   minPitch,
@@ -52,6 +61,8 @@ export const Mixer = memo(function Mixer({
 });
 
 const controls = {
+  tone: { label: 'Tone', min: 0, max: 100, step: 0.1, defaultValue: 50 },
+  decay: { label: 'Decay', min: 0, max: 100, step: 0.1, defaultValue: 50 },
   volumeDb: {
     label: 'Volume',
     min: minVolumeDb,
@@ -92,10 +103,10 @@ function MixerChannel({
     <div className="mix-channel">
       <div className="mix-name">
         <span>{String(number).padStart(2, '0')}</span>
-        {track.instrument}
+        {instrumentNames[track.instrument]}
       </div>
       {parameters.map((param) => (
-        <AutomatedKnob
+        <AutomatedControl
           key={param}
           track={track}
           param={param}
@@ -127,7 +138,7 @@ function MixerChannel({
   );
 }
 
-function AutomatedKnob({
+function AutomatedControl({
   store,
   track,
   param,
@@ -162,6 +173,11 @@ function AutomatedKnob({
   }, [playing, automated]);
   const value =
     playing && automated ? (playback ?? track[param]) : track[param];
+  function change(next: number) {
+    // Keep the controlled input in sync between animation frames.
+    setPlayback(next);
+    store.getState().editParameter(track.id, param, next, readTick());
+  }
   return (
     <div className="parameter">
       <Knob
@@ -169,11 +185,7 @@ function AutomatedKnob({
         param={param}
         name={name}
         value={value}
-        onChange={(next) => {
-          // Keep the controlled input in sync between animation frames.
-          setPlayback(next);
-          store.getState().editParameter(track.id, param, next, readTick());
-        }}
+        onChange={change}
       />
       {suspended && <span className="lane-status">Paused</span>}
       {(automated || suspended) && (
@@ -191,5 +203,106 @@ function AutomatedKnob({
         </button>
       )}
     </div>
+  );
+}
+
+const soundParameters: Parameter[] = ['pitch', 'tone', 'decay'];
+
+export function SoundEditor({
+  store,
+  id,
+  number,
+  readTick,
+  playing,
+  onPreview,
+  onClose,
+  error,
+}: Clock & {
+  store: SequencerStore;
+  id: string;
+  number: number;
+  onPreview: () => void;
+  onClose: () => void;
+  error: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const track = useStore(store, (state) =>
+    state.tracks.find((t) => t.id === id),
+  );
+  const otherSolo = useStore(store, (state) =>
+    state.tracks.some((t) => t.solo && t.id !== id),
+  );
+  const recording = useStore(store, (state) => state.recording);
+  useLayoutEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
+  if (!track) return null;
+  const name = instrumentNames[track.instrument];
+  const renderControl = (param: Parameter) => (
+    <AutomatedControl
+      key={param}
+      track={track}
+      param={param}
+      number={number}
+      store={store}
+      playing={playing}
+      readTick={readTick}
+    />
+  );
+  const silent = track.mute || (otherSolo && !track.solo);
+  return (
+    <dialog
+      ref={dialog}
+      className="sound-editor"
+      aria-labelledby="voice-name"
+      onCancel={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="editor-body">
+        <header>
+          <div>
+            <p className="editor-label">
+              Sound editor · {String(number).padStart(2, '0')}
+            </p>
+            <h2 id="voice-name">{name}</h2>
+          </div>
+          <button className="done" onClick={onClose}>
+            Done
+          </button>
+        </header>
+        <div className="editor-content">
+          <VoiceWaveform track={track} readTick={readTick} />
+          <div className="sound-controls">
+            {soundParameters.map(renderControl)}
+          </div>
+          <p className="editor-hint">
+            {recording && playing
+              ? 'Recording sound changes'
+              : 'Tone shapes brightness. Decay sets how long the hit rings.'}
+          </p>
+        </div>
+        <footer>
+          {error && (
+            <p role="alert">Could not start audio. Try Preview again.</p>
+          )}
+          <button
+            className="preview"
+            aria-label={'Preview ' + name}
+            onClick={onPreview}
+            disabled={silent}
+          >
+            {silent
+              ? track.mute
+                ? 'Track muted'
+                : 'Another track is soloed'
+              : '▶  Preview ' + name}
+          </button>
+        </footer>
+      </div>
+    </dialog>
   );
 }

@@ -1,207 +1,210 @@
 @import 'tailwindcss';
 
+html,
 #root {
-  display: flex;
-  justify-content: center;
-  background-color: black;
+  background: #070a0c;
+  color: #eef4f4;
+  font:
+    14px/1.35 Inter,
+    system-ui,
+    sans-serif;
+  --aqua: #73f4ec;
 }
-html {
-  font-family: 'Karla';
-  background-color: black;
-}
-.mygtukas-clicked {
-  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89);
-}
-
-.mygtukas-clicked,
-.mygtukas {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 3vw;
-  height: 3vw;
-  padding: 15px;
-  margin: 5px;
-  border-radius: 10px;
-  background-color: rgba(0, 0, 0, 0.89);
-  color: white;
-}
-.mygtukas:hover {
-  box-shadow: 0px 1px 6px 4px rgba(255, 255, 255, 0.49);
-}
-.mygtukas--container [aria-current='step'] {
-  position: relative;
-  color: #ffdb82;
-  background-color: #392b10;
-}
-.mygtukas--container [aria-current='step']::after {
-  content: '';
-  position: absolute;
-  bottom: 3px;
-  width: 42%;
-  height: 3px;
-  border-radius: 2px;
-  background: currentColor;
-}
-.mygtukas--container button:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 2px;
+#root {
+  padding: clamp(8px, 3vw, 40px) 0;
 }
 .kontainer {
-  display: flex;
-  flex-direction: column;
-  width: min-content;
-  box-shadow: 1px -2px 28px 3px rgba(115, 244, 236, 0.98);
-  border-radius: 20px;
-  padding: 30px;
-  margin-top: 40px;
-  border: 1px solid rgba(0, 255, 255, 0.7);
-}
-.play-pause {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 30px;
-}
-.play {
-  border-radius: 10px;
-  background-color: black;
-  color: white;
-  padding: 5px 10px;
-  border: 1px solid #4d9e64;
-  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.49);
-}
-.pause {
-  border-radius: 10px;
-  background-color: black;
-  color: white;
-  padding: 5px 10px;
-  border: 1px solid #9e4d60;
-  box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.49);
-}
-.pause:hover {
-  box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.89);
-}
-.play:hover {
-  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89);
-}
-.mygtukas--container {
-  display: flex;
-  justify-content: flex-start;
-}
-
-.record {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 5px 12px;
-  color: #ffc2cb;
-  border: 1px solid #b45263;
-  border-radius: 10px;
-}
-.record::before {
-  content: '';
-  background: #ff7189;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-.record[aria-pressed='true'] {
-  background: #ff8b9b;
-  color: #200508;
-  font-weight: 700;
-}
-.record[aria-pressed='true']::before {
-  background: currentColor;
-}
-.play-pause button:focus-visible {
-  outline: 2px solid white;
-  outline-offset: 3px;
-}
-.field {
-  position: relative;
-  min-width: 0;
-  margin-left: auto;
-  width: 150px;
-  color: white;
-  font:
-    16px/23px Roboto,
-    Helvetica,
-    Arial,
-    sans-serif;
-  letter-spacing: 0.15px;
-}
-.field label {
-  position: absolute;
-  left: 10px;
-  top: -9px;
-  background: black;
-  padding-inline: 4px;
-  font-size: 12px;
-  line-height: 17.25px;
-  letter-spacing: 0.1125px;
-}
-.field input {
-  height: 44px;
-  width: 100%;
-  border: 1px solid rgb(255 255 255 / 23%);
-  border-radius: 4px;
-  padding-inline: 13px;
-}
-.field input:hover {
-  border-color: white;
-}
-.field input:focus {
-  outline: 2px solid #90caf9;
-  outline-offset: -2px;
+  margin: auto;
+  width: min(1120px, 96%);
+  padding: clamp(12px, 2.4vw, 30px);
+  border: 1px solid #293437;
+  background: #0d1214;
+  border-radius: 18px;
 }
 button {
   cursor: pointer;
 }
-@media only screen and (max-width: 760px) {
+button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.play-pause {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: #0d1214;
+}
+.play-pause button,
+.done,
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 42px;
+  padding: 0 20px;
+  font-weight: 600;
+  border-radius: 7px;
+  border: 1px solid #3a474d;
+  background: #1b2226;
+}
+.play-pause button:hover,
+.done:hover,
+.preview:hover {
+  filter: brightness(1.25);
+}
+.play-pause button::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  background: currentColor;
+}
+.play-pause .play,
+.preview {
+  background: var(--aqua);
+  color: #082223;
+  border-color: transparent;
+}
+.play::before {
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.play-pause .record {
+  color: #ff97a8;
+}
+.record::before {
+  border-radius: 100%;
+}
+.play-pause .record[aria-pressed='true'] {
+  background: #ff97a8;
+  color: #200508;
+}
+.field {
+  position: relative;
+  margin-left: auto;
+  width: 150px;
+}
+.field label {
+  position: absolute;
+  left: 8px;
+  top: -8px;
+  background: #0d1214;
+  padding: 0 5px;
+  color: #b8c5c7;
+  font-size: 12px;
+}
+.field input {
+  height: 42px;
+  width: 100%;
+  border: 1px solid #475559;
+  border-radius: 6px;
+  padding: 0 12px;
+  font-variant-numeric: tabular-nums;
+}
+.field input:focus {
+  outline: 2px solid var(--aqua);
+}
+.pattern-heading {
+  margin: 20px 0 10px;
+}
+.pattern {
+  overflow-x: auto;
+  scroll-padding-inline: 138px 4px;
+  scrollbar-color: #586467 transparent;
+  padding: 4px;
+  margin: -4px;
+}
+.mygtukas--container {
+  display: grid;
+  min-width: 716px;
+  grid-template-columns: 130px repeat(16, minmax(0, 1fr));
+  gap: 5px;
+}
+.mygtukas--container + .mygtukas--container {
+  margin-top: 5px;
+}
+.edit-voice,
+.mygtukas-clicked,
+.mygtukas {
+  height: clamp(36px, 3.8vw, 48px);
+  border-radius: 6px;
+  font-size: 13px;
+}
+.edit-voice {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #19272a;
+  box-shadow:
+    -6px 0 #0d1214,
+    5px 0 #0d1214;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  font-weight: 600;
+}
+.edit-voice svg {
+  color: var(--aqua);
+}
+.edit-voice:hover {
+  background: #244045;
+}
+.mygtukas,
+.mygtukas-clicked {
+  background: #1b2327;
+  color: #9daeb4;
+  font-variant-numeric: tabular-nums;
+}
+.mygtukas:nth-child(8n + 2),
+.mygtukas:nth-child(8n + 3),
+.mygtukas:nth-child(8n + 4),
+.mygtukas:nth-child(8n + 5) {
+  background: #252f34;
+}
+.mygtukas:hover {
+  color: white;
+  box-shadow: inset 0 0 0 1px #7f959b;
+}
+.mygtukas-clicked {
+  background: var(--aqua);
+  color: #062322;
+  font-weight: 600;
+}
+.mygtukas--container [aria-current='step'] {
+  position: relative;
+  box-shadow: inset 0 -4px #ffcb63;
+}
+.mygtukas[aria-current='step'] {
+  color: #ffdb82;
+  background: #392b10;
+}
+@media (max-width: 760px) {
+  .pattern {
+    scroll-padding-left: 114px;
+  }
   .mygtukas--container {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1fr 1fr;
-
-    margin-top: 30px;
+    grid-template-columns: 106px repeat(16, 36px);
+    min-width: max-content;
   }
-  #root {
-    display: block;
-  }
-  .kontainer {
-    width: auto;
-    margin: 15px;
-  }
-  .mygtukas,
-  .mygtukas-clicked {
-    width: auto;
-    height: 50px;
+  .edit-voice {
+    padding: 0 7px;
+    font-size: 12px;
   }
   .play-pause {
-    margin: 0;
-    position: sticky;
-    top: 0;
-    z-index: 2;
-    padding: 12px 0;
-    background: black;
+    gap: 6px;
     flex-wrap: wrap;
-    gap: 10px;
   }
   .play-pause button {
-    flex: 1;
-    justify-content: center;
+    padding: 0 8px;
+    flex: auto;
+    font-size: 13px;
   }
   .field {
-    flex: 1 0 145px;
-    margin-top: 8px;
-  }
-}
-@media (max-width: 380px) {
-  .play-pause {
-    gap: 5px;
-  }
-  .play-pause button {
-    padding-inline: 6px;
-    font-size: 14px;
+    flex: 1 0 135px;
+    margin-top: 6px;
   }
 }

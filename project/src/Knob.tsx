@@ -17,6 +17,9 @@ type KnobProps = {
 const sweep = 280;
 
 function readout(param: Parameter, value: number) {
+  if (param === 'tone' || param === 'decay') {
+    return { display: value + '%', valueText: value + '%' };
+  }
   if (param === 'pitch') {
     const signed = value > 0 ? '+' + value : String(value);
     return {
@@ -167,6 +170,7 @@ export function Knob({
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
+            event.preventDefault();
             edited.current = false;
             event.currentTarget.blur();
           }
