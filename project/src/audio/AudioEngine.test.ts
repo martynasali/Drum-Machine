@@ -7,6 +7,17 @@ const tone = vi.hoisted(() => ({
   transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
   hit: vi.fn(),
   createVoice: vi.fn(),
+  connect: vi.fn().mockReturnThis(),
+  outputs: vi.fn(
+    class {
+      pan = { linearRampTo: vi.fn() };
+      volume = { linearRampTo: vi.fn() };
+      toDestination() {
+        return this;
+      }
+      dispose = vi.fn();
+    },
+  ),
   disposeVoice: vi.fn(),
   disposeSequence: vi.fn(),
   schedule:
@@ -24,13 +35,12 @@ vi.mock('tone', () => {
     constructor() {
       tone.createVoice();
     }
-    toDestination() {
-      return this;
-    }
+    connect = tone.connect;
     triggerAttackRelease = tone.hit;
     dispose = tone.disposeVoice;
   }
   return {
+    PanVol: tone.outputs,
     MembraneSynth: Voice,
     MetalSynth: class extends Voice {
       kind = 'metal';
@@ -192,5 +202,73 @@ test('duplicate IDs fail before allocating voices or changing playback', async (
   expect(tone.transport.bpm.value).toBe(120);
   tick(4, 0);
   expect(tone.hit.mock.contexts[1]).toBe(tone.hit.mock.contexts[0]);
+  engine.dispose();
+});
+
+test('live mix edits ramp only the affected output and retain voices across reorder', async () => {
+  const tracks = createTracks();
+  tracks[0].pan = -1;
+  tracks[0].volumeDb = -12;
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [first, second, third, fourth] = tone.outputs.mock.instances;
+  expect(tone.outputs).toHaveBeenCalledWith({
+    pan: -1,
+    volume: -12,
+    channelCount: 2,
+  });
+  expect(tone.connect).toHaveBeenCalledWith(first);
+  tracks[0] = { ...tracks[0], pan: 1, volumeDb: -6 };
+  engine.update([...tracks].reverse(), 120);
+  expect(first.pan.linearRampTo).toHaveBeenCalledWith(1, 0.01);
+  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
+  expect(second.pan.linearRampTo).not.toHaveBeenCalled();
+  expect(second.volume.linearRampTo).not.toHaveBeenCalled();
+  expect(tone.createVoice).toHaveBeenCalledTimes(4);
+  expect(tone.outputs).toHaveBeenCalledTimes(4);
+  engine.update(tracks.slice(1), 120);
+  expect(first.dispose).toHaveBeenCalledOnce();
+  expect(second.dispose).not.toHaveBeenCalled();
+  engine.dispose();
+  for (const output of [first, second, third, fourth])
+    expect(output.dispose).toHaveBeenCalledOnce();
+});
+
+test('mute overrides multiple solos and unmuting restores the latest fader level', () => {
+  const tracks = createTracks();
+  tracks[0].solo = true;
+  tracks[1].mute = true;
+  const engine = new AudioEngine(tracks, 120);
+  const [first, second, third, fourth] = tone.outputs.mock.instances;
+  expect(tone.outputs).toHaveBeenCalledWith({
+    pan: 0,
+    volume: -Infinity,
+    channelCount: 2,
+  });
+  tracks[1] = { ...tracks[1], solo: true };
+  tracks[2] = { ...tracks[2], solo: true };
+  engine.update(tracks, 120);
+  expect(first.volume.linearRampTo).not.toHaveBeenCalled();
+  expect(second.volume.linearRampTo).not.toHaveBeenCalled();
+  expect(third.volume.linearRampTo).toHaveBeenCalledWith(0, 0.01);
+  expect(fourth.volume.linearRampTo).not.toHaveBeenCalled();
+  tracks[0] = { ...tracks[0], mute: true };
+  engine.update(tracks, 120);
+  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-Infinity, 0.01);
+  const cleared = tracks.map((track) => ({
+    ...track,
+    solo: false,
+    volumeDb: -6,
+  }));
+  engine.update(cleared, 120);
+  expect(first.volume.linearRampTo).toHaveBeenCalledOnce();
+  expect(second.volume.linearRampTo).not.toHaveBeenCalled();
+  expect(fourth.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
+  engine.update(
+    cleared.map((track) => ({ ...track, mute: false })),
+    120,
+  );
+  expect(first.volume.linearRampTo).toHaveBeenLastCalledWith(-6, 0.01);
+  expect(second.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
   engine.dispose();
 });

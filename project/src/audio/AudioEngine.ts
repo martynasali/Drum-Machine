@@ -2,6 +2,7 @@ import {
   MembraneSynth,
   MetalSynth,
   PluckSynth,
+  PanVol,
   getTransport,
   Sequence,
   start,
@@ -32,15 +33,21 @@ const stepIndices = Array.from({ length: stepCount }, (_, index) => index);
 function createVoice(instrument: Track['instrument']) {
   switch (instrument) {
     case 'membrane':
-      return new MembraneSynth(synth).toDestination();
+      return new MembraneSynth(synth);
     case 'metal':
-      return new MetalSynth(synth).toDestination();
+      return new MetalSynth(synth);
     case 'pluck':
-      return new PluckSynth().toDestination();
+      return new PluckSynth();
   }
 }
 
-type Channel = { track: Track; voice: ReturnType<typeof createVoice> };
+const fadeSeconds = 0.01;
+type Channel = {
+  track: Track;
+  voice: ReturnType<typeof createVoice>;
+  output: PanVol;
+  volume: number;
+};
 
 export class AudioEngine {
   private channels = new Map<string, Channel>();
@@ -77,17 +84,31 @@ export class AudioEngine {
       ids.add(id);
     }
 
+    const hasSolo = tracks.some((track) => track.solo);
     const next = new Map<string, Channel>();
     for (const track of tracks) {
       const current = this.channels.get(track.id);
+      const silent = track.mute || (hasSolo && !track.solo);
+      const volume = silent ? -Infinity : track.volumeDb;
+      // Explicit stereo preserves the original center level for mono voices.
+      const output =
+        current?.output ??
+        new PanVol({ pan: track.pan, volume, channelCount: 2 }).toDestination();
+      if (current && current.volume !== volume) {
+        output.volume.linearRampTo(volume, fadeSeconds);
+      }
+      if (current && current.track.pan !== track.pan) {
+        output.pan.linearRampTo(track.pan, fadeSeconds);
+      }
       const voice =
         current?.track.instrument === track.instrument
           ? current.voice
-          : createVoice(track.instrument);
-      next.set(track.id, { track, voice });
+          : createVoice(track.instrument).connect(output);
+      next.set(track.id, { track, voice, output, volume });
     }
-    for (const [id, { voice }] of this.channels) {
+    for (const [id, { voice, output }] of this.channels) {
       if (next.get(id)?.voice !== voice) voice.dispose();
+      if (!next.has(id)) output.dispose();
     }
     this.channels = next;
   }
@@ -129,7 +150,6 @@ export class AudioEngine {
     this.disposed = true;
     this.stop();
     this.sequence.dispose();
-    for (const { voice } of this.channels.values()) voice.dispose();
-    this.channels.clear();
+    this.syncTracks([]);
   }
 }

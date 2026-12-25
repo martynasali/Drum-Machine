@@ -22,12 +22,20 @@ const audio = vi.hoisted(() => ({
 vi.mock('tone', () => {
   class Synth {
     dispose = vi.fn();
-    toDestination() {
+    connect() {
       return this;
     }
   }
 
   return {
+    PanVol: class {
+      pan = { linearRampTo: vi.fn() };
+      volume = { linearRampTo: vi.fn() };
+      dispose = vi.fn();
+      toDestination() {
+        return this;
+      }
+    },
     MembraneSynth: Synth,
     MetalSynth: class extends Synth {
       triggerAttackRelease = audio.metal;
@@ -57,17 +65,22 @@ test('renders four 16-step tracks and toggles a beat independently', () => {
   render(<App />);
   expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
-  for (let step = 1; step <= 16; step++) {
-    expect(screen.getAllByText(String(step))).toHaveLength(4);
-  }
+  const rows = screen.getAllByRole('group', { name: /^Track \d+$/ });
+  expect(rows).toHaveLength(4);
+  const pads = rows.flatMap((row) => {
+    const buttons = within(row).getAllByRole('button');
+    expect(buttons.map((button) => button.textContent)).toEqual(
+      Array.from({ length: 16 }, (_, index) => String(index + 1)),
+    );
+    return buttons;
+  });
 
-  const track = screen.getByRole('group', { name: 'Track 1' });
-  const firstStep = within(track).getByRole('button', { name: '1' });
-  fireEvent.click(firstStep);
-  expect(firstStep).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getAllByRole('button', { pressed: true })).toHaveLength(1);
-  fireEvent.click(firstStep);
-  expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(64);
+  fireEvent.click(pads[0]);
+  expect(
+    pads.filter((pad) => pad.getAttribute('aria-pressed') === 'true'),
+  ).toEqual([pads[0]]);
+  fireEvent.click(pads[0]);
+  for (const pad of pads) expect(pad).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('octave edits transpose the metal and pluck voices independently', async () => {

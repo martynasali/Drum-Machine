@@ -2,6 +2,8 @@ import { createStore } from 'zustand/vanilla';
 
 export const stepCount = 16;
 export const maxOctave = 5;
+export const minVolumeDb = -60;
+export const maxVolumeDb = 0;
 const defaultTempo = 100;
 
 export type Track = {
@@ -48,6 +50,10 @@ type SequencerState = {
   tempo: number;
   toggleStep(id: string, step: number): void;
   setOctave(id: string, value: number): void;
+  setVolumeDb(id: string, value: number): void;
+  setPan(id: string, value: number): void;
+  toggleMute(id: string): void;
+  toggleSolo(id: string): void;
   setTempo(value: number): void;
 };
 
@@ -78,6 +84,22 @@ export function createSequencerStore() {
         if (!Number.isInteger(octave) || octave < 0 || octave > maxOctave)
           return;
         editTrack(id, (track) => ({ ...track, octave }));
+      },
+      setVolumeDb(id, volumeDb) {
+        if (volumeDb >= minVolumeDb && volumeDb <= maxVolumeDb) {
+          editTrack(id, (track) => ({ ...track, volumeDb }));
+        }
+      },
+      setPan(id, pan) {
+        if (pan >= -1 && pan <= 1) {
+          editTrack(id, (track) => ({ ...track, pan }));
+        }
+      },
+      toggleMute(id) {
+        editTrack(id, (track) => ({ ...track, mute: !track.mute }));
+      },
+      toggleSolo(id) {
+        editTrack(id, (track) => ({ ...track, solo: !track.solo }));
       },
       setTempo(value) {
         set({ tempo: value >= 1 && value <= 1000 ? value : defaultTempo });
