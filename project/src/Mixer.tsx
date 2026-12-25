@@ -10,6 +10,7 @@ import {
 import { Knob } from './Knob';
 import { useStore } from 'zustand';
 import {
+  designRanges,
   instrumentNames,
   minVolumeDb,
   maxVolumeDb,
@@ -61,6 +62,14 @@ export const Mixer = memo(function Mixer({
 });
 
 const controls = {
+  shape: { label: 'Oscillator', ...designRanges.shape },
+  filterType: { label: 'Filter', ...designRanges.filterType },
+  attack: { label: 'Attack', ...designRanges.attack },
+  cutoff: { label: 'Cutoff', ...designRanges.cutoff },
+  resonance: { label: 'Resonance', ...designRanges.resonance },
+  drive: { label: 'Drive', ...designRanges.drive },
+  sweep: { label: 'Sweep', ...designRanges.sweep },
+  sweepTime: { label: 'Sweep time', ...designRanges.sweepTime },
   tone: { label: 'Tone', min: 0, max: 100, step: 0.1, defaultValue: 50 },
   decay: { label: 'Decay', min: 0, max: 100, step: 0.1, defaultValue: 50 },
   volumeDb: {
@@ -180,13 +189,30 @@ function AutomatedControl({
   }
   return (
     <div className="parameter">
-      <Knob
-        {...control}
-        param={param}
-        name={name}
-        value={value}
-        onChange={change}
-      />
+      {param === 'shape' || param === 'filterType' ? (
+        <label className="design-choice">
+          {control.label}
+          <select
+            aria-label={name}
+            value={value}
+            onChange={(event) => change(Number(event.target.value))}
+          >
+            {choices[param].map((option, i) => (
+              <option key={option} value={i}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <Knob
+          {...control}
+          param={param}
+          name={name}
+          value={value}
+          onChange={change}
+        />
+      )}
       {suspended && <span className="lane-status">Paused</span>}
       {(automated || suspended) && (
         <button
@@ -206,7 +232,22 @@ function AutomatedControl({
   );
 }
 
-const soundParameters: Parameter[] = ['pitch', 'tone', 'decay'];
+const choices = {
+  shape: ['Sine', 'Triangle', 'Sawtooth', 'Square'],
+  filterType: ['Low-pass', 'High-pass', 'Band-pass'],
+};
+
+const soundParameters: Parameter[] = [
+  'pitch',
+  'sweep',
+  'sweepTime',
+  'attack',
+  'decay',
+  'tone',
+  'cutoff',
+  'resonance',
+  'drive',
+];
 
 export function SoundEditor({
   store,
@@ -276,13 +317,31 @@ export function SoundEditor({
         </header>
         <div className="editor-content">
           <VoiceWaveform track={track} readTick={readTick} />
+          <div className="design-choices">
+            {track.instrument === 'clap' ? (
+              <div className="design-choice">
+                Source<span>Noise bursts</span>
+              </div>
+            ) : (
+              renderControl('shape')
+            )}
+            {renderControl('filterType')}
+          </div>
+          {track.filterType !== 0 &&
+            track.cutoff > 10000 &&
+            !track.automation.cutoff && (
+              <p className="filter-hint" role="status">
+                Very high cutoff can silence this drum. Try lowering Cutoff to
+                500 Hz.
+              </p>
+            )}
           <div className="sound-controls">
             {soundParameters.map(renderControl)}
           </div>
           <p className="editor-hint">
             {recording && playing
               ? 'Recording sound changes'
-              : 'Tone shapes brightness. Decay sets how long the hit rings.'}
+              : 'Sweep sets the starting pitch offset. Sweep time controls how fast it returns.'}
           </p>
         </div>
         <footer>

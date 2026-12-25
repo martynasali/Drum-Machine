@@ -21,11 +21,29 @@ export const instrumentNames = {
 } as const;
 
 export type Instrument = keyof typeof instrumentNames;
-export type Parameter = 'volumeDb' | 'pan' | 'pitch' | 'tone' | 'decay';
+export const designRanges = {
+  shape: { min: 0, max: 3, step: 1, defaultValue: 0 },
+  attack: { min: 1, max: 200, step: 1, defaultValue: 1 },
+  filterType: { min: 0, max: 2, step: 1, defaultValue: 0 },
+  cutoff: { min: 20, max: 20000, step: 1, defaultValue: 20000 },
+  resonance: { min: 0, max: 100, step: 0.1, defaultValue: 0 },
+  drive: { min: 0, max: 100, step: 0.1, defaultValue: 0 },
+  sweep: { min: -48, max: 48, step: 0.1, defaultValue: 0 },
+  sweepTime: { min: 1, max: 500, step: 1, defaultValue: 80 },
+} as const;
+
+export type SoundDesign = Record<keyof typeof designRanges, number>;
+const designKeys = Object.keys(designRanges) as (keyof SoundDesign)[];
+export const defaultDesign = Object.fromEntries(
+  designKeys.map((key) => [key, designRanges[key].defaultValue]),
+) as SoundDesign;
+
+export type Parameter =
+  'volumeDb' | 'pan' | 'pitch' | 'tone' | 'decay' | keyof SoundDesign;
 export type Point = { tick: number; value: number };
 export type Automation = Partial<Record<Parameter, Point[]>>;
 
-export type Track = {
+export type Track = SoundDesign & {
   automation: Automation;
   suspended: Automation;
   id: string;
@@ -56,6 +74,14 @@ export function valueAt(track: Track, param: Parameter, tick: number) {
   return lane[low - 1]?.value ?? track[param];
 }
 
+export function designAt(track: Track, tick: number | null): SoundDesign {
+  const design = { ...defaultDesign };
+  for (const key of designKeys) {
+    design[key] = tick === null ? track[key] : valueAt(track, key, tick);
+  }
+  return design;
+}
+
 function validValue(param: Parameter, value: number) {
   switch (param) {
     case 'pitch':
@@ -71,6 +97,13 @@ function validValue(param: Parameter, value: number) {
       return value >= minVolumeDb && value <= maxVolumeDb;
     case 'pan':
       return value >= -1 && value <= 1;
+    default: {
+      const { min, max, step } = designRanges[param];
+      // Multiply by ten rather than divide by 0.1 to preserve exact tenths.
+      return (
+        value >= min && value <= max && Number.isInteger(value * (1 / step))
+      );
+    }
   }
 }
 
@@ -89,6 +122,7 @@ function resumeTracks(tracks: Track[]) {
 
 function createTrack(instrument: Instrument): Track {
   return {
+    ...defaultDesign,
     id: instrument,
     automation: {},
     suspended: {},

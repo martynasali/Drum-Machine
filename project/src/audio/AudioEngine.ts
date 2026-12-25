@@ -8,6 +8,7 @@ import {
 } from 'tone';
 import { DrumVoice } from './DrumVoice';
 import {
+  designAt,
   loopTicks,
   stepCount,
   ticksPerStep,
@@ -101,7 +102,13 @@ export class AudioEngine {
     }
     const setting = (key: 'pitch' | 'tone' | 'decay') =>
       tick === null ? track[key] : valueAt(track, key, tick);
-    voice.trigger(time, setting('pitch'), setting('tone'), setting('decay'));
+    voice.trigger(
+      time,
+      setting('pitch'),
+      setting('tone'),
+      setting('decay'),
+      designAt(track, tick),
+    );
   }
 
   async preview(id: string) {

@@ -9,7 +9,11 @@ import {
 import { beforeEach, expect, test, vi } from 'vitest';
 import App from './App';
 import { Sequencer } from './Player';
-import { createSequencerStore } from './store/sequencerStore';
+import {
+  createSequencerStore,
+  defaultDesign,
+  type SoundDesign,
+} from './store/sequencerStore';
 
 // Drive Tone's clock manually in jsdom. Playwright covers real audio output.
 const audio = vi.hoisted(() => ({
@@ -34,8 +38,14 @@ vi.mock('./audio/DrumVoice', () => ({
     connect() {
       return this;
     }
-    trigger(time: number, pitch: number, tone: number, decay: number) {
-      audio.hit(this.instrument, time, pitch, tone, decay);
+    trigger(
+      time: number,
+      pitch: number,
+      tone: number,
+      decay: number,
+      design: SoundDesign,
+    ) {
+      audio.hit(this.instrument, time, pitch, tone, decay, design);
     }
     choke = vi.fn();
     dispose = vi.fn();
@@ -133,9 +143,16 @@ test('previews each synth with its own sound controls without starting or editin
     const dialog = within(screen.getByRole('dialog', { name: names[index] }));
     const control = (name: string) =>
       dialog.getByRole('slider', { name: 'Track ' + (index + 1) + ' ' + name });
+    const oscillator = dialog.queryByRole('combobox', { name: /oscillator/i });
+    if (names[index] === 'Clap') expect(oscillator).toBeNull();
+    else expect(oscillator).toHaveValue('0');
     expect(control('tone')).toHaveValue('50');
     expect(control('decay')).toHaveValue('50');
     if (index === 0) {
+      fireEvent.change(dialog.getByRole('combobox', { name: /filter/i }), {
+        target: { value: '2' },
+      });
+      fireEvent.change(control('attack'), { target: { value: '27' } });
       fireEvent.change(control('tone'), { target: { value: '71' } });
       fireEvent.change(control('decay'), { target: { value: '22' } });
     }
@@ -151,6 +168,9 @@ test('previews each synth with its own sound controls without starting or editin
       0,
       index === 0 ? 71 : 50,
       index === 0 ? 22 : 50,
+      index === 0
+        ? { ...defaultDesign, attack: 27, filterType: 2 }
+        : defaultDesign,
     );
     expect(store.getState().tracks).toBe(tracks);
     fireEvent.click(dialog.getByRole('button', { name: 'Done' }));
@@ -187,8 +207,22 @@ test('pitch edits transpose the clap and closed hat independently', async () => 
   await waitFor(() => expect(audio.transport.start).toHaveBeenCalledOnce());
 
   audio.tick(1, 0);
-  expect(audio.hit).toHaveBeenCalledWith('clap', 1, 2.25, 50, 50);
-  expect(audio.hit).toHaveBeenCalledWith('closedHat', 1, 0, 50, 50);
+  expect(audio.hit).toHaveBeenCalledWith(
+    'clap',
+    1,
+    2.25,
+    50,
+    50,
+    defaultDesign,
+  );
+  expect(audio.hit).toHaveBeenCalledWith(
+    'closedHat',
+    1,
+    0,
+    50,
+    50,
+    defaultDesign,
+  );
 
   fireEvent.change(screen.getByRole('slider', { name: 'Track 4 pitch' }), {
     target: { value: '-0.5' },
@@ -198,8 +232,22 @@ test('pitch edits transpose the clap and closed hat independently', async () => 
   });
   expect(audio.transport.bpm.value).toBe(120);
   audio.tick(5, 0);
-  expect(audio.hit).toHaveBeenCalledWith('clap', 5, 2.25, 50, 50);
-  expect(audio.hit).toHaveBeenCalledWith('closedHat', 5, -0.5, 50, 50);
+  expect(audio.hit).toHaveBeenCalledWith(
+    'clap',
+    5,
+    2.25,
+    50,
+    50,
+    defaultDesign,
+  );
+  expect(audio.hit).toHaveBeenCalledWith(
+    'closedHat',
+    5,
+    -0.5,
+    50,
+    50,
+    defaultDesign,
+  );
   expect(audio.transport.start).toHaveBeenCalledOnce();
 });
 
@@ -226,13 +274,27 @@ test('reordering live tracks keeps pads, pitch and audio on the same instrument'
     '2',
   );
   audio.tick(1, 0);
-  expect(audio.hit).toHaveBeenCalledWith('percussion', 1, 2, 50, 50);
+  expect(audio.hit).toHaveBeenCalledWith(
+    'percussion',
+    1,
+    2,
+    50,
+    50,
+    defaultDesign,
+  );
 
   fireEvent.click(pad(1));
   fireEvent.click(pad(2));
   audio.tick(2, 0);
   expect(audio.hit).toHaveBeenCalledTimes(2);
-  expect(audio.hit).toHaveBeenLastCalledWith('rimshot', 2, 0, 50, 50);
+  expect(audio.hit).toHaveBeenLastCalledWith(
+    'rimshot',
+    2,
+    0,
+    50,
+    50,
+    defaultDesign,
+  );
   expect(audio.transport.start).toHaveBeenCalledOnce();
   unmount();
   expect(audio.transport.stop).toHaveBeenCalledOnce();
@@ -301,7 +363,7 @@ test('the playhead follows scheduled hits and rests without moving focus or chan
   expect(pad).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('recording captures independent knob lanes and Stop disarms the next take', async () => {
+test('recording captures independent knob and oscillator lanes and Stop disarms the next take', async () => {
   const store = createSequencerStore();
   render(<Sequencer store={store} />);
   const record = screen.getByRole('button', { name: 'Record' });
@@ -329,6 +391,10 @@ test('recording captures independent knob lanes and Stop disarms the next take',
   });
   const tone = editor.getByRole('slider', { name: 'Track 1 tone' });
   const decay = editor.getByRole('slider', { name: 'Track 1 decay' });
+  fireEvent.change(
+    editor.getByRole('combobox', { name: 'Track 1 oscillator' }),
+    { target: { value: '3' } },
+  );
   fireEvent.change(tone, { target: { value: '21' } });
   fireEvent.change(decay, { target: { value: '93' } });
   fireEvent.click(editor.getByRole('button', { name: 'Done' }));
@@ -338,6 +404,7 @@ test('recording captures independent knob lanes and Stop disarms the next take',
   expect(recorded.volumeDb?.at(-1)).toEqual({ tick: 48, value: -18 });
   expect(recorded.pan?.at(-1)).toEqual({ tick: 48, value: 0.75 });
   expect(recorded.pitch?.at(-1)).toEqual({ tick: 48, value: -3.17 });
+  expect(recorded.shape?.at(-1)).toEqual({ tick: 48, value: 3 });
   expect(recorded.tone?.at(-1)).toEqual({ tick: 48, value: 21 });
   expect(recorded.decay?.at(-1)).toEqual({ tick: 48, value: 93 });
   expect(store.getState().tracks[1].automation).toEqual({});
@@ -345,6 +412,9 @@ test('recording captures independent knob lanes and Stop disarms the next take',
   // Move the audio clock across the loop boundary, then back to the edits.
   fireEvent.click(edit);
   const playback = within(screen.getByRole('dialog'));
+  const replayShape = playback.getByRole('combobox', {
+    name: 'Track 1 oscillator',
+  });
   const replayTone = playback.getByRole('slider', { name: 'Track 1 tone' });
   const replayDecay = playback.getByRole('slider', { name: 'Track 1 decay' });
   const checkFrame = (ticks: number, levels: string[]) => {
@@ -355,11 +425,12 @@ test('recording captures independent knob lanes and Stop disarms the next take',
       expect(pitch).toHaveValue(levels[2]);
       expect(replayTone).toHaveValue(levels[3]);
       expect(replayDecay).toHaveValue(levels[4]);
+      expect(replayShape).toHaveValue(levels[5]);
     });
   };
-  await checkFrame(192, ['-18', '0.75', '-3.17', '21', '93']);
-  await checkFrame(1536, ['0', '0', '0', '50', '50']);
-  await checkFrame(1728, ['-18', '0.75', '-3.17', '21', '93']);
+  await checkFrame(192, ['-18', '0.75', '-3.17', '21', '93', '3']);
+  await checkFrame(1536, ['0', '0', '0', '50', '50', '0']);
+  await checkFrame(1728, ['-18', '0.75', '-3.17', '21', '93', '3']);
   fireEvent.click(playback.getByRole('button', { name: 'Done' }));
   fireEvent.click(
     screen.getByRole('button', { name: 'Clear Track 1 volume automation' }),
@@ -369,6 +440,7 @@ test('recording captures independent knob lanes and Stop disarms the next take',
     pitch: recorded.pitch,
     tone: recorded.tone,
     decay: recorded.decay,
+    shape: recorded.shape,
   });
   fireEvent.click(record);
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
