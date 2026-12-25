@@ -118,3 +118,54 @@ test('pitch preserves cent offsets when switching between fine and semitone edit
   await pitch.dblclick();
   await expect(pitch).toHaveValue('0');
 });
+
+test('sound design persists per drum with logarithmic cutoff and a noise-only clap', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 740 });
+  await page.goto('/');
+  const dialog = page.getByRole('dialog');
+  const edit = (name: string) =>
+    page.getByRole('button', { name: 'Edit ' + name, exact: true }).click();
+  await edit('Kick');
+  const shape = dialog.getByRole('combobox', { name: /oscillator/i });
+  const filter = dialog.getByRole('combobox', { name: /filter/i });
+  const cutoff = dialog.getByRole('slider', { name: /cutoff/i });
+  const attack = dialog.getByRole('textbox', { name: /attack/i });
+  await shape.selectOption({ label: 'Sawtooth' });
+  await filter.selectOption({ label: 'High-pass' });
+  await expect(dialog.getByRole('status')).toContainText('Cutoff');
+  await cutoff.scrollIntoViewIfNeeded();
+  const box = await cutoff.boundingBox();
+  if (!box) throw new Error('Cutoff knob missing');
+  const x = box.x + box.width / 2,
+    y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + 100, { steps: 10 });
+  await page.mouse.up();
+  await expect(cutoff).toHaveValue('632');
+  await expect(dialog.getByRole('status')).toHaveCount(0);
+  await attack.fill('39');
+  await attack.press('Enter');
+  await expect(attack).toHaveValue('39 ms');
+  await dialog.getByRole('slider', { name: /drive/i }).fill('52.1');
+  await dialog.getByRole('slider', { name: /resonance/i }).fill('24');
+  await dialog.getByRole('slider', { name: /sweep$/i }).fill('-12');
+  await dialog.getByRole('slider', { name: /sweep time/i }).fill('125');
+  await dialog.getByRole('button', { name: 'Preview Kick' }).click();
+  await page.keyboard.press('Escape');
+  await edit('Clap');
+  await expect(shape).toHaveCount(0);
+  await expect(dialog.getByText('Noise bursts')).toBeVisible();
+  await expect(filter).toHaveValue('0');
+  await expect(cutoff).toHaveValue('20000');
+  await page.keyboard.press('Escape');
+  await edit('Kick');
+  await expect(shape).toHaveValue('2');
+  await expect(filter).toHaveValue('1');
+  await expect(attack).toHaveValue('39 ms');
+  await expect(cutoff).toHaveValue('632');
+  await cutoff.dblclick();
+  await expect(cutoff).toHaveValue('20000');
+});

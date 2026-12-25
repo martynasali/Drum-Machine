@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest';
 import {
   createSequencerStore,
+  designAt,
+  defaultDesign,
   instrumentNames,
   loopTicks,
   ticksPerStep,
@@ -258,4 +260,65 @@ test('editing before Play sets the new base without recording or retaining the o
     { tick: 0, value: 2 },
     { tick: 17, value: 5 },
   ]);
+});
+
+test('every voice starts with the neutral sound design', () => {
+  expect(defaultDesign).toEqual({
+    shape: 0,
+    attack: 1,
+    filterType: 0,
+    cutoff: 20000,
+    resonance: 0,
+    drive: 0,
+    sweep: 0,
+    sweepTime: 80,
+  });
+  for (const track of createSequencerStore().getState().tracks) {
+    expect(designAt(track, null)).toEqual(defaultDesign);
+  }
+});
+
+test.each([
+  ['shape', 0, 3, 0.5],
+  ['attack', 1, 200, 1.5],
+  ['filterType', 0, 2, 1.5],
+  ['cutoff', 20, 20000, 127.5],
+  ['resonance', 0, 100, 0.15],
+  ['drive', 0, 100, 21.05],
+  ['sweep', -48, 48, -12.02],
+  ['sweepTime', 1, 500, 60.5],
+] as const)(
+  '%s validates manual and automated values and loops independently',
+  (param, min, max, offStep) => {
+    const store = createSequencerStore();
+    const { tracks, editParameter, toggleRecording } = store.getState();
+    const { id } = tracks[0];
+    const invalid = [min - 1, max + 1, offStep, NaN, Infinity];
+    for (const value of invalid) editParameter(id, param, value, null);
+    expect(store.getState().tracks).toBe(tracks);
+    editParameter(id, param, min, null);
+    toggleRecording();
+    editParameter(id, param, max, ticksPerStep);
+    for (const value of invalid) editParameter(id, param, value, ticksPerStep);
+    const [first, second] = store.getState().tracks;
+    const manual = { ...defaultDesign, [param]: min };
+    expect(designAt(first, null)).toEqual(manual);
+    expect(designAt(first, ticksPerStep)).toEqual({ ...manual, [param]: max });
+    expect(designAt(first, loopTicks)).toEqual(manual);
+    expect(designAt(second, ticksPerStep)).toEqual(defaultDesign);
+  },
+);
+
+test('fractional sweep, drive and resonance preserve exact tenths', () => {
+  const store = createSequencerStore();
+  const { editParameter, tracks } = store.getState();
+  editParameter(tracks[0].id, 'sweep', -2.3, null);
+  editParameter(tracks[0].id, 'drive', 57.1, null);
+  editParameter(tracks[0].id, 'resonance', 0.3, null);
+  expect(designAt(store.getState().tracks[0], null)).toEqual({
+    ...defaultDesign,
+    sweep: -2.3,
+    drive: 57.1,
+    resonance: 0.3,
+  });
 });

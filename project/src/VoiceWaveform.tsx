@@ -1,9 +1,13 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { renderVoice } from './audio/DrumVoice';
-import { valueAt, type Track } from './store/sequencerStore';
+import { designAt, valueAt, type Track } from './store/sequencerStore';
 
 // Peak pairs preserve transients even when many samples share a pixel.
-function waveform(samples: Float32Array, instrument: Track['instrument']) {
+function waveform(
+  samples: Float32Array,
+  instrument: Track['instrument'],
+  attackMs: number,
+) {
   let peak = 0;
   // Keep the time axis fixed as Decay changes. Zoom in on shorter voices.
   const seconds = {
@@ -16,7 +20,10 @@ function waveform(samples: Float32Array, instrument: Track['instrument']) {
     tom: 0.75,
     percussion: 0.6,
   };
-  const span = Math.floor(samples.length * seconds[instrument]);
+  // Reserve room for the attack before the decay window, including on short hats.
+  const span = Math.floor(
+    samples.length * Math.min(1, seconds[instrument] + attackMs / 1000),
+  );
   for (let i = 0; i < span; i++) peak = Math.max(peak, Math.abs(samples[i]));
   const scale = 45 / Math.max(0.01, peak);
   const points: string[] = [];
@@ -51,7 +58,12 @@ export function VoiceWaveform({
     const tick = readTick();
     const get = (param: 'pitch' | 'tone' | 'decay') =>
       tick === null ? track[param] : valueAt(track, param, tick);
-    return [get('pitch'), get('tone'), get('decay')] as const;
+    return [
+      get('pitch'),
+      get('tone'),
+      get('decay'),
+      designAt(track, tick),
+    ] as const;
   });
   const instrument = track.instrument;
   useEffect(() => {
@@ -68,7 +80,8 @@ export function VoiceWaveform({
         last = key;
         try {
           const samples = await renderVoice(instrument, ...values);
-          if (active) setPoints(waveform(samples, instrument));
+          if (active)
+            setPoints(waveform(samples, instrument, values[3].attack));
         } catch {
           // A browser may disable offline rendering while live playback works.
           if (active) setPoints('');

@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { createTracks } from '../store/sequencerStore';
+import { createTracks, defaultDesign } from '../store/sequencerStore';
 import { AudioEngine } from './AudioEngine';
 
 const tone = vi.hoisted(() => ({
@@ -116,8 +116,8 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   tick(0.4375, 2);
   tick(3.0625, 0);
   expect(tone.hit.mock.calls).toEqual([
-    [0, 0, 50, 50],
-    [0.25, 12, 50, 50],
+    [0, 0, 50, 50, defaultDesign],
+    [0.25, 12, 50, 50, defaultDesign],
   ]);
   expect(tone.transport.bpm.value).toBe(160);
   expect(tone.schedule).toHaveBeenCalledTimes(1);
@@ -163,6 +163,9 @@ test('every step routes the precise pitch and sound settings to its own instrume
     track.pitch = offsets[i];
     track.tone = i * 10;
     track.decay = 100 - i * 10;
+    track.filterType = i % 3;
+    track.resonance = i * 7;
+    track.sweepTime = 90 + i;
   });
   const engine = new AudioEngine(tracks, 120);
   await engine.play();
@@ -175,6 +178,12 @@ test('every step routes the precise pitch and sound settings to its own instrume
       offsets[i],
       track.tone,
       track.decay,
+      {
+        ...defaultDesign,
+        filterType: i % 3,
+        resonance: i * 7,
+        sweepTime: 90 + i,
+      },
     ]);
   });
   engine.dispose();
@@ -214,6 +223,10 @@ test('preview unlocks audio and auditions manual settings without starting or ed
   track.pitch = 4.25;
   track.tone = 15;
   track.decay = 80;
+  track.attack = 14;
+  track.cutoff = 870;
+  track.automation.cutoff = [{ tick: 24, value: 1450 }];
+  const manual = { ...defaultDesign, attack: 14, cutoff: 870 };
   track.automation.pitch = [{ tick: 0, value: 5 }];
   const engine = new AudioEngine(tracks, 120);
   tone.transport.immediate.mockReturnValue(3.2);
@@ -221,11 +234,14 @@ test('preview unlocks audio and auditions manual settings without starting or ed
   expect(tone.resume).toHaveBeenCalledOnce();
   expect(tone.transport.start).not.toHaveBeenCalled();
   expect(tone.hit.mock.contexts[0]).toMatchObject({ kind: 'clap' });
-  expect(tone.hit.mock.calls).toEqual([[3.2, 4.25, 15, 80]]);
+  expect(tone.hit.mock.calls).toEqual([[3.2, 4.25, 15, 80, manual]]);
   expect(track.steps.some(Boolean)).toBe(false);
   await engine.play();
   await engine.preview(track.id);
-  expect(tone.hit).toHaveBeenLastCalledWith(3.2, 5, 15, 80);
+  expect(tone.hit).toHaveBeenLastCalledWith(3.2, 5, 15, 80, {
+    ...manual,
+    cutoff: 1450,
+  });
   expect(tone.transport.start).toHaveBeenCalledOnce();
   engine.dispose();
 });
@@ -305,8 +321,8 @@ test('reordering tracks and changing tempo preserve each voice and pitch', async
   expect(tone.hit.mock.contexts[2]).toBe(first);
   expect(tone.hit.mock.contexts[3]).toBe(second);
   expect(tone.hit.mock.calls.slice(2)).toEqual([
-    [4, 0, 50, 50],
-    [4.1875, 0, 50, 50],
+    [4, 0, 50, 50, defaultDesign],
+    [4.1875, 0, 50, 50, defaultDesign],
   ]);
   expect(tone.disposeVoice).not.toHaveBeenCalled();
   engine.dispose();
@@ -327,7 +343,7 @@ test('only replaced or removed instruments are disposed during a live edit', asy
   expect(tone.disposeVoice.mock.contexts).toContain(tone.hit.mock.contexts[0]);
   tick(4, 0);
   expect(tone.hit.mock.contexts[1]).toMatchObject({ kind: 'tom' });
-  expect(tone.hit).toHaveBeenLastCalledWith(4, 7, 50, 50);
+  expect(tone.hit).toHaveBeenLastCalledWith(4, 7, 50, 50, defaultDesign);
   engine.dispose();
   engine.update(tracks, 120);
   expect(tone.disposeVoice).toHaveBeenCalledTimes(tracks.length + 1);
@@ -431,7 +447,7 @@ test('draws rests and notes at their exact audio times across a tempo change and
   engine.update(tracks, 160);
   tick(4, 0);
   tick(4.1875, 1);
-  expect(tone.hit.mock.calls).toEqual([[4, 0, 50, 50]]);
+  expect(tone.hit.mock.calls).toEqual([[4, 0, 50, 50, defaultDesign]]);
   expect(onStep).not.toHaveBeenCalled();
   expect(tone.draw.mock.calls.map(([, time]) => time)).toEqual([
     3.75, 4, 4.1875,
@@ -464,6 +480,9 @@ test('timestamps gestures against audible transport time and loops fractional pi
   const tracks = createTracks();
   tracks[0].steps.fill(true);
   tracks[0].automation = {
+    shape: [{ tick: 12, value: 3 }],
+    drive: [{ tick: 24, value: 35 }],
+    sweep: [{ tick: 25, value: -7 }],
     tone: [{ tick: 12, value: 91 }],
     decay: [{ tick: 12, value: 32 }],
     pitch: [
@@ -483,10 +502,10 @@ test('timestamps gestures against audible transport time and loops fractional pi
   tick(0.5, 2);
   tick(4, 0);
   expect(tone.hit.mock.calls).toEqual([
-    [0, 0, 50, 50],
-    [0.25, 7.13, 91, 32],
-    [0.5, 7.13, 91, 32],
-    [4, 0, 50, 50],
+    [0, 0, 50, 50, defaultDesign],
+    [0.25, 7.13, 91, 32, { ...defaultDesign, shape: 3, drive: 35 }],
+    [0.5, 7.13, 91, 32, { ...defaultDesign, shape: 3, drive: 35, sweep: -7 }],
+    [4, 0, 50, 50, defaultDesign],
   ]);
   expect(tone.transport.scheduleRepeat).not.toHaveBeenCalled();
   engine.stop();

@@ -17,10 +17,21 @@ type KnobProps = {
 const sweep = 280;
 
 function readout(param: Parameter, value: number) {
-  if (param === 'tone' || param === 'decay') {
+  if (param === 'attack' || param === 'sweepTime') {
+    return { display: value + ' ms', valueText: value + ' milliseconds' };
+  }
+  if (param === 'cutoff') {
+    return { display: value + ' Hz', valueText: value + ' hertz' };
+  }
+  if (
+    param === 'tone' ||
+    param === 'decay' ||
+    param === 'drive' ||
+    param === 'resonance'
+  ) {
     return { display: value + '%', valueText: value + '%' };
   }
-  if (param === 'pitch') {
+  if (param === 'pitch' || param === 'sweep') {
     const signed = value > 0 ? '+' + value : String(value);
     return {
       display: signed + ' st',
@@ -56,11 +67,23 @@ export function Knob({
   const scale = param === 'pan' ? 100 : 1;
   const numeric = String(Number((value * scale).toFixed(pitch ? 2 : 1)));
   const { display, valueText } = readout(param, value);
-  const drag = useKnobDrag(value, min, max, step, onChange, pitch);
-  const angleFor = (v: number) => ((v - min) / (max - min) - 0.5) * sweep;
+  // Equal travel per octave makes low cutoff frequencies easy to dial in.
+  const log = param === 'cutoff';
+  const drag = useKnobDrag(
+    value,
+    min,
+    max,
+    step,
+    onChange,
+    pitch ? 'pitch' : log ? 'log' : 'linear',
+  );
+  const angleFor = (v: number) =>
+    ((log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min)) -
+      0.5) *
+    sweep;
   const angle = angleFor(value);
-  // Pan and pitch grow from neutral. Volume fills from the left stop.
-  const origin = angleFor(param === 'volumeDb' ? min : 0);
+  // Bipolar knobs grow from neutral, the others from the left stop.
+  const origin = angleFor(min < 0 && max > 0 ? 0 : min);
   const length = Math.abs(angle - origin);
 
   return (
@@ -185,7 +208,13 @@ export function Knob({
             : /^[+-]?(?:\d+|\d*\.\d)$/;
           if (!pattern.test(text)) return;
           const next = Number((Number(text) / scale).toFixed(3));
-          if (next >= min && next <= max && next !== value) onChange(next);
+          if (
+            (step !== 1 || Number.isInteger(next)) &&
+            next >= min &&
+            next <= max &&
+            next !== value
+          )
+            onChange(next);
         }}
       />
     </div>

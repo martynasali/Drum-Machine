@@ -25,8 +25,9 @@ export function useKnobDrag(
   max: number,
   step: number,
   onChange: (value: number) => void,
-  pitch = false,
+  mode: 'pitch' | 'log' | 'linear' = 'linear',
 ) {
+  const pitch = mode === 'pitch';
   const drag = useRef<Drag | null>(null);
 
   function onPointerDown(event: PointerEvent<HTMLInputElement>) {
@@ -49,6 +50,21 @@ export function useKnobDrag(
 
     // Focusing the knob can commit a pending readout edit. Read the value on first move.
     active.current ??= value;
+    if (mode === 'log') {
+      // Retain fractional Hz in the gesture even though the readout uses integers.
+      const distance = (active.y - event.clientY) / (event.shiftKey ? 10 : 1);
+      active.y = event.clientY;
+      active.current = Math.min(
+        max,
+        Math.max(
+          min,
+          active.current * (max / min) ** (distance / travelPixels),
+        ),
+      );
+      const next = Math.round(active.current);
+      if (next !== value) onChange(next);
+      return;
+    }
     // Keep the existing tuning offset when switching between semitones and cents.
     if (pitch && active.fine !== event.shiftKey) active.remainder = 0;
     active.fine = event.shiftKey;
