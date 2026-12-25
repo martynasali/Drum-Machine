@@ -1,0 +1,139 @@
+.mixer {
+  contain: inline-size;
+  margin-top: 26px;
+  color: #eef4f4;
+  font:
+    14px/1.3 Inter,
+    system-ui,
+    sans-serif;
+  --aqua: #73f4ec;
+}
+.mix-grid {
+  display: grid;
+  grid-template-columns: 134px 1.25fr 1fr 126px;
+  gap: clamp(12px, 2vw, 34px);
+  align-items: center;
+}
+.mix-heading,
+.mix-row label span {
+  color: #abb9be;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 600;
+}
+.mix-heading {
+  padding-bottom: 12px;
+}
+.mix-heading h2 {
+  color: var(--aqua);
+  font-size: 13px;
+}
+.mix-row {
+  border-top: 1px solid #263031;
+  padding: 8px 0;
+}
+.mix-name {
+  text-transform: capitalize;
+  font-weight: 500;
+}
+.mix-name span,
+.mix-row b {
+  font:
+    13px ui-monospace,
+    monospace;
+}
+.mix-name span {
+  color: var(--aqua);
+  margin-right: 12px;
+}
+.mix-row label {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mix-row label span {
+  display: none;
+}
+.mix-row b {
+  min-width: 6ch;
+  text-align: right;
+}
+.mix-row .pan + b {
+  min-width: 4ch;
+}
+.mix-row input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  cursor: pointer;
+  accent-color: var(--aqua);
+  color-scheme: dark;
+}
+.mix-row .pan {
+  accent-color: #d3dcdf;
+}
+.mix-switches {
+  display: flex;
+  gap: 6px;
+}
+.mix-switches button {
+  flex: 1;
+  height: 36px;
+  border: 1px solid #586467;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  background: #101516;
+}
+.mix-switches button:hover {
+  border-color: white;
+}
+.mix-switches .mute[aria-pressed='true'] {
+  background: #ff9a9f;
+}
+.mix-switches .solo[aria-pressed='true'] {
+  background: #ffdb82;
+}
+.mix-switches button[aria-pressed='true'] {
+  border-color: transparent;
+  color: #080c0e;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.mixer :focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+@media (max-width: 760px) {
+  .mix-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .mix-heading span {
+    display: none;
+  }
+  .mix-row {
+    padding: 14px 0;
+  }
+  .mix-row label {
+    grid-column: 1/-1;
+  }
+  .mix-row label span {
+    display: block;
+    min-width: 62px;
+  }
+  .mix-row .pan + b {
+    min-width: 6ch;
+  }
+  .mix-switches {
+    gap: 12px;
+  }
+  .mix-switches button {
+    height: 42px;
+    min-width: 52px;
+  }
+}

@@ -1,9 +1,54 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 declare global {
   interface Window {
-    meters: AnalyserNode[];
+    meters: AnalyserNode[][];
   }
+}
+
+test.beforeEach(async ({ page }) => {
+  // Tap the speaker output without replacing Tone.js or changing the audio path.
+  await page.addInitScript(() => {
+    window.meters = [];
+    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
+      apply(connect, source: AudioNode, args: unknown[]) {
+        if (args[0] === source.context.destination) {
+          const split = source.context.createChannelSplitter(2);
+          Reflect.apply(connect, source, [split]);
+          window.meters.push(
+            [0, 1].map((channel) => {
+              const meter = source.context.createAnalyser();
+              split.connect(meter, channel);
+              return meter;
+            }),
+          );
+        }
+        return Reflect.apply(connect, source, args);
+      },
+    });
+  });
+  await page.goto('/');
+});
+
+// Sample peak levels over a window longer than the interval between hits.
+function peaks(page: Page, durationMs: number) {
+  return page.evaluate(async (duration) => {
+    const until = performance.now() + duration;
+    const levels = [0, 0];
+    const samples = new Float32Array(2048);
+    do {
+      for (const pair of window.meters) {
+        pair.forEach((meter, channel) => {
+          meter.getFloatTimeDomainData(samples);
+          for (const sample of samples) {
+            levels[channel] = Math.max(levels[channel], Math.abs(sample));
+          }
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    } while (performance.now() < until);
+    return levels;
+  }, durationMs);
 }
 
 test('applies live edits and stops cleanly across repeated playback', async ({
@@ -12,22 +57,6 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));
 
-  // Tap the speaker output without replacing Tone.js or changing the audio path.
-  await page.addInitScript(() => {
-    window.meters = [];
-    AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
-      apply(connect, source: AudioNode, args: unknown[]) {
-        if (args[0] === source.context.destination) {
-          const meter = source.context.createAnalyser();
-          Reflect.apply(connect, source, [meter]);
-          window.meters.push(meter);
-        }
-        return Reflect.apply(connect, source, args);
-      },
-    });
-  });
-  await page.goto('/');
-
   const tempo = page.getByLabel('Beats per Minute');
   const octave = page.getByLabel('Octave 1');
   await tempo.fill('240');
@@ -35,7 +64,9 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   await expect(tempo).toHaveValue('240');
   await expect(octave).toHaveValue('3');
 
-  const pads = page.getByRole('group').getByRole('button', { pressed: false });
+  const pads = page
+    .getByRole('group', { name: /^Track [1-4]$/ })
+    .getByRole('button', { pressed: false });
   await expect(pads).toHaveCount(64);
   const togglePattern = async (row: number) => {
     const track = page.getByRole('group', { name: `Track ${row}` });
@@ -50,19 +81,8 @@ test('applies live edits and stops cleanly across repeated playback', async ({
 
   // At 240 BPM the pattern has a hit every 500 ms. Require silence for
   // longer than a full beat so the gaps between hits cannot pass as Stop.
-  const hasAudio = () =>
-    page.evaluate(async () => {
-      const until = performance.now() + 700;
-      do {
-        for (const meter of window.meters) {
-          const samples = new Float32Array(meter.fftSize);
-          meter.getFloatTimeDomainData(samples);
-          if (samples.some((sample) => Math.abs(sample) > 0.001)) return true;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      } while (performance.now() < until);
-      return false;
-    });
+  const hasAudio = async () =>
+    (await peaks(page, 700)).some((level) => level > 0.001);
 
   const play = page.getByRole('button', { name: 'Play' });
   const stop = page.getByRole('button', { name: 'Stop' });
@@ -86,4 +106,73 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   await stop.click();
   await expect.poll(hasAudio).toBe(false);
   expect(errors).toEqual([]);
+});
+
+test('mixes live stereo output and keeps muted tracks silent during solo', async ({
+  page,
+}) => {
+  const pan = (track: number) =>
+    page.getByRole('slider', { name: new RegExp(`^Track ${track} pan$`, 'i') });
+  const volume = page.getByRole('slider', { name: /^Track 1 volume$/i });
+  const solo = (track: number) =>
+    page.getByRole('button', {
+      name: new RegExp(`^Track ${track} solo$`, 'i'),
+    });
+  const mute = page.getByRole('button', { name: /^Track 1 mute$/i });
+  await expect(volume).toHaveValue('0');
+  await expect(pan(1)).toHaveValue('0');
+  await page.getByLabel('Beats per Minute').fill('240');
+  // One hit every 250 ms. Use each stereo side to isolate one instrument.
+  for (const row of [1, 2]) {
+    const track = page.getByRole('group', {
+      name: `Track ${row}`,
+      exact: true,
+    });
+    for (let step = 1; step <= 16; step += 2) {
+      await track
+        .getByRole('button', { name: String(step), exact: true })
+        .click();
+    }
+  }
+  await pan(1).press('Home');
+  await pan(2).press('End');
+  await page.getByRole('button', { name: 'Play' }).click();
+  const levels = () => peaks(page, 400);
+  const expectOutput = (left: boolean, right: boolean) =>
+    expect
+      .poll(async () => (await levels()).map((peak) => peak > 0.001))
+      .toEqual([left, right]);
+
+  await expectOutput(true, true);
+  const [fullLeft, fullRight] = await levels();
+  for (let db = 0; db < 12; db++) await volume.press('ArrowLeft');
+  await expect(volume).toHaveValue('-12');
+  await expect
+    .poll(async () => {
+      const [left, right] = await levels();
+      // -12 dB is about one quarter of the amplitude. Allow variation between hits.
+      return (
+        left > fullLeft * 0.1 &&
+        left < fullLeft * 0.5 &&
+        right > fullRight * 0.7
+      );
+    })
+    .toBe(true);
+  await solo(1).click();
+  await expectOutput(true, false);
+  await pan(1).press('End');
+  await expectOutput(false, true);
+  await pan(1).press('Home');
+  await expectOutput(true, false);
+  await solo(2).click();
+  await expectOutput(true, true);
+  await mute.click();
+  await expectOutput(false, true);
+  await solo(2).click();
+  await expectOutput(false, false);
+  await solo(1).click();
+  await expectOutput(false, true);
+  await mute.click();
+  await expectOutput(true, true);
+  await page.getByRole('button', { name: 'Stop' }).click();
 });

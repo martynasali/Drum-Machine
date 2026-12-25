@@ -1,3 +1,4 @@
+import { Mixer } from './Mixer';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
@@ -171,6 +172,7 @@ export function Sequencer({ store }: StoreProps) {
           <Octave key={id} store={store} id={id} number={index + 1} />
         ))}
       </div>
+      <Mixer store={store} ids={ids} />
     </main>
   );
 }

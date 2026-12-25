@@ -1,0 +1,60 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+import App from './App';
+import { Sequencer } from './Player';
+import { createSequencerStore } from './store/sequencerStore';
+
+vi.mock('./audio/AudioEngine', () => ({ AudioEngine: class {} }));
+
+function controls(row: number) {
+  const name = (control: string) =>
+    new RegExp(`^Track ${row} ${control}$`, 'i');
+  return {
+    volume: screen.getByRole('slider', { name: name('volume') }),
+    pan: screen.getByRole('slider', { name: name('pan') }),
+    mute: screen.getByRole('button', { name: name('mute') }),
+    solo: screen.getByRole('button', { name: name('solo') }),
+  };
+}
+
+test('each track starts at unity gain, centered and neither muted nor soloed', () => {
+  render(<App />);
+  for (const row of [1, 2, 3, 4]) {
+    const { volume, pan, mute, solo } = controls(row);
+    expect(volume).toHaveValue('0');
+    expect(pan).toHaveValue('0');
+    expect(mute).toHaveAttribute('aria-pressed', 'false');
+    expect(solo).toHaveAttribute('aria-pressed', 'false');
+  }
+});
+
+test('mixer edits follow track IDs through reordering and reflect store updates', () => {
+  const store = createSequencerStore();
+  render(<Sequencer store={store} />);
+  const { tracks, setPan } = store.getState();
+  const first = controls(1);
+  fireEvent.change(first.volume, { target: { value: '-12' } });
+  fireEvent.change(first.pan, { target: { value: '-0.5' } });
+  fireEvent.click(first.mute);
+  fireEvent.click(first.solo);
+  fireEvent.click(controls(2).solo);
+  expect(store.getState().tracks[0]).toMatchObject({
+    volumeDb: -12,
+    pan: -0.5,
+    mute: true,
+    solo: true,
+  });
+  expect(store.getState().tracks[1]).toEqual({ ...tracks[1], solo: true });
+
+  act(() => {
+    store.setState(({ tracks }) => ({ tracks: [...tracks].reverse() }));
+    setPan(tracks[0].id, 1);
+  });
+  const moved = controls(4);
+  expect(moved.volume).toHaveValue('-12');
+  expect(moved.pan).toHaveValue('1');
+  expect(moved.mute).toHaveAttribute('aria-pressed', 'true');
+  expect(moved.solo).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(moved.solo);
+  expect(store.getState().tracks[3]).toMatchObject({ mute: true, solo: false });
+});
