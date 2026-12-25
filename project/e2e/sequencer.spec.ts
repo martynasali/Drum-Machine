@@ -176,3 +176,74 @@ test('mixes live stereo output and keeps muted tracks silent during solo', async
   await expectOutput(true, true);
   await page.getByRole('button', { name: 'Stop' }).click();
 });
+
+test('playhead follows rests and live tempo edits without moving focus', async ({
+  page,
+}) => {
+  const tempo = page.getByLabel('Beats per Minute');
+  await tempo.fill('120');
+  const pad = page
+    .getByRole('group', { name: 'Track 1' })
+    .getByRole('button', { name: '4', exact: true });
+  await pad.click();
+  const current = page.locator('[aria-current="step"]');
+  await expect(current).toHaveCount(0);
+
+  // Capture each rendered step in the foreground page, including steps
+  // between Playwright polls. A rest still advances all four rows.
+  const history = await page.evaluateHandle(() => {
+    const frames: { time: number; steps: string[][] }[] = [];
+    const rows = document.querySelectorAll(
+      '[role="group"][aria-label^="Track "]',
+    );
+    new MutationObserver(() => {
+      const steps = Array.from(rows, (row) =>
+        Array.from(row.querySelectorAll('[aria-current="step"]'), (pad) =>
+          pad.textContent!.trim(),
+        ),
+      );
+      frames.push({ time: performance.now(), steps });
+    }).observe(document.body, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ['aria-current'],
+    });
+    return frames;
+  });
+  const count = () => history.evaluate((frames) => frames.length);
+  await page.getByRole('button', { name: 'Play' }).click();
+  await pad.focus();
+  await expect(current).toHaveCount(4);
+  await expect
+    .poll(count, { timeout: 11000, intervals: [100] })
+    .toBeGreaterThanOrEqual(35);
+  await expect(pad).toBeFocused();
+  await tempo.fill('180');
+  const changedAt = await count();
+  await expect
+    .poll(count, { intervals: [100] })
+    .toBeGreaterThanOrEqual(changedAt + 12);
+  await expect(tempo).toBeFocused();
+  const frames = await history.jsonValue();
+  frames.forEach(({ steps }, i) => {
+    expect(steps).toEqual(Array(4).fill([String((i % 16) + 1)]));
+  });
+  // Average over several beats to tolerate display-frame jitter.
+  const elapsed = (from: number, to: number) =>
+    frames[to].time - frames[from].time;
+  expect(Math.abs(elapsed(0, 32) - 8000)).toBeLessThan(400);
+  expect(Math.abs(elapsed(changedAt + 2, changedAt + 11) - 1500)).toBeLessThan(
+    250,
+  );
+
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(current).toHaveCount(0);
+  // Observe beyond the audio scheduling lookahead to catch stale draws.
+  const resumed = await history.evaluate(async (frames) => {
+    const stoppedAt = frames.length;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    return frames.length !== stoppedAt;
+  });
+  expect(resumed).toBe(false);
+  await expect(pad).toHaveAttribute('aria-pressed', 'true');
+});

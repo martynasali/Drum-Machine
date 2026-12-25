@@ -3,6 +3,7 @@ import {
   MetalSynth,
   PluckSynth,
   PanVol,
+  getDraw,
   getTransport,
   Sequence,
   start,
@@ -53,23 +54,31 @@ export class AudioEngine {
   private channels = new Map<string, Channel>();
   private readonly transport = getTransport();
   private readonly sequence: Sequence<number>;
-  private playing = false;
+  private playback?: symbol;
   private pending?: symbol;
   private disposed = false;
 
   constructor(
     tracks: Track[],
     private tempo: number,
+    private readonly onStep?: (step: number | null) => void,
   ) {
     this.syncTracks(tracks);
     // All tracks share one clock. Read the latest snapshot at each audio tick.
     this.sequence = new Sequence<number>(
       (time, step) => {
-        if (!this.playing) return;
+        const playback = this.playback;
+        if (!playback) return;
         for (const { track, voice } of this.channels.values()) {
           if (!track.steps[step]) continue;
           const pitch = track.baseOctave + track.octave - 1;
           voice.triggerAttackRelease(`C${pitch}`, 0.3, time);
+        }
+        // Draw at the scheduled audio time, even on rests. Ignore frames from a previous run.
+        if (onStep) {
+          getDraw().schedule(() => {
+            if (this.playback === playback) onStep(step);
+          }, time);
         }
       },
       stepIndices,
@@ -116,12 +125,12 @@ export class AudioEngine {
   update(tracks: Track[], tempo: number) {
     if (this.disposed) return;
     this.syncTracks(tracks);
-    if (this.playing && tempo !== this.tempo) this.transport.bpm.value = tempo;
+    if (this.playback && tempo !== this.tempo) this.transport.bpm.value = tempo;
     this.tempo = tempo;
   }
 
   async play() {
-    if (this.playing || this.disposed || this.pending) return;
+    if (this.playback || this.disposed || this.pending) return;
     // Stop can cancel an audio unlock, even if another Play follows it.
     const request = Symbol();
     this.pending = request;
@@ -130,7 +139,7 @@ export class AudioEngine {
       if (this.pending !== request) return;
       this.transport.bpm.value = this.tempo;
       this.transport.start();
-      this.playing = true;
+      this.playback = request;
     } catch (error) {
       if (this.pending === request) throw error;
     } finally {
@@ -140,9 +149,10 @@ export class AudioEngine {
 
   stop() {
     this.pending = undefined;
-    if (!this.playing) return;
-    this.playing = false;
+    if (!this.playback) return;
+    this.playback = undefined;
     this.transport.stop();
+    this.onStep?.(null);
   }
 
   dispose() {

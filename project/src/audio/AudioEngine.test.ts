@@ -3,6 +3,7 @@ import { createTracks } from '../store/sequencerStore';
 import { AudioEngine } from './AudioEngine';
 
 const tone = vi.hoisted(() => ({
+  draw: vi.fn<(callback: () => void, time: number) => void>(),
   resume: vi.fn<() => Promise<void>>(),
   transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
   hit: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock('tone', () => {
       kind = 'metal';
     },
     PluckSynth: Voice,
+    getDraw: () => ({ schedule: tone.draw }),
     getTransport: () => tone.transport,
     start: tone.resume,
     Sequence: class {
@@ -271,4 +273,44 @@ test('mute overrides multiple solos and unmuting restores the latest fader level
   expect(first.volume.linearRampTo).toHaveBeenLastCalledWith(-6, 0.01);
   expect(second.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
   engine.dispose();
+});
+
+test('draws rests and notes at their exact audio times across a tempo change and wrap', async () => {
+  const tracks = createTracks();
+  tracks[0].steps[0] = true;
+  const onStep = vi.fn();
+  const engine = new AudioEngine(tracks, 120, onStep);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(3.75, 15);
+  engine.update(tracks, 160);
+  tick(4, 0);
+  tick(4.1875, 1);
+  expect(tone.hit.mock.calls).toEqual([['C1', 0.3, 4]]);
+  expect(onStep).not.toHaveBeenCalled();
+  expect(tone.draw.mock.calls.map(([, time]) => time)).toEqual([
+    3.75, 4, 4.1875,
+  ]);
+  for (const [draw] of tone.draw.mock.calls) draw();
+  expect(onStep.mock.calls).toEqual([[15], [0], [1]]);
+  engine.dispose();
+});
+
+test('Stop clears the playhead and old draws cannot restore it after restart or disposal', async () => {
+  const onStep = vi.fn();
+  const engine = new AudioEngine(createTracks(), 120, onStep);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(1, 4);
+  engine.stop();
+  expect(onStep.mock.calls).toEqual([[null]]);
+  await engine.play();
+  tick(2, 0);
+  tick(2.25, 1);
+  const [[oldDraw], [firstDraw], [queuedDraw]] = tone.draw.mock.calls;
+  firstDraw();
+  oldDraw();
+  engine.dispose();
+  queuedDraw();
+  expect(onStep.mock.calls).toEqual([[null], [0], [null]]);
 });

@@ -16,6 +16,7 @@ const audio = vi.hoisted(() => ({
   metal: vi.fn(),
   pluck: vi.fn(),
   transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
+  schedule: vi.fn<(draw: () => void, time: number) => void>(),
   tick: vi.fn<(time: number, step: number) => void>(),
 }));
 
@@ -44,6 +45,7 @@ vi.mock('tone', () => {
       triggerAttackRelease = audio.pluck;
     },
     start: vi.fn().mockResolvedValue(undefined),
+    getDraw: () => ({ schedule: audio.schedule }),
     getTransport: () => audio.transport,
     Sequence: class {
       constructor(callback: (time: number, step: number) => void) {
@@ -163,4 +165,43 @@ test('numeric controls follow external store edits after typing', () => {
   expect(octave).toHaveValue(null);
   fireEvent.blur(octave);
   expect(octave).toHaveValue(4);
+});
+
+test('the playhead follows scheduled hits and rests without moving focus or changing selection', async () => {
+  render(<App />);
+  const rows = screen.getAllByRole('group', { name: /^Track \d+$/ });
+  const pad = within(rows[2]).getByRole('button', { name: '1' });
+  fireEvent.click(pad);
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await waitFor(() => expect(audio.transport.start).toHaveBeenCalledOnce());
+  pad.focus();
+
+  const current = () => screen.queryAllByRole('button', { current: 'step' });
+  audio.tick(1, 0);
+  expect(current()).toHaveLength(0);
+  expect(audio.schedule).toHaveBeenCalledOnce();
+  act(() => audio.schedule.mock.calls[0][0]());
+  for (const row of rows) {
+    expect(
+      within(row).getByRole('button', { current: 'step' }),
+    ).toHaveTextContent(/^1$/);
+  }
+  expect(current()[2]).toBe(pad);
+
+  audio.tick(1.3, 1);
+  act(() => audio.schedule.mock.calls[1][0]());
+  for (const row of rows) {
+    const rest = within(row).getByRole('button', { current: 'step' });
+    expect(rest).toHaveTextContent(/^2$/);
+    expect(rest).toHaveAttribute('aria-pressed', 'false');
+  }
+  expect(pad).toHaveFocus();
+  expect(pad).toHaveAttribute('aria-pressed', 'true');
+
+  audio.tick(1.6, 2);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(current()).toHaveLength(0);
+  act(() => audio.schedule.mock.calls[2][0]());
+  expect(current()).toHaveLength(0);
+  expect(pad).toHaveAttribute('aria-pressed', 'true');
 });
