@@ -1,12 +1,20 @@
 import { createStore } from 'zustand/vanilla';
 
 export const stepCount = 16;
+export const ticksPerStep = 24;
+export const loopTicks = stepCount * ticksPerStep;
 export const maxOctave = 5;
 export const minVolumeDb = -60;
 export const maxVolumeDb = 0;
 const defaultTempo = 100;
 
+export type Parameter = 'volumeDb' | 'pan' | 'octave';
+export type Point = { tick: number; value: number };
+export type Automation = Partial<Record<Parameter, Point[]>>;
+
 export type Track = {
+  automation: Automation;
+  suspended: Automation;
   id: string;
   instrument: 'membrane' | 'metal' | 'pluck';
   baseOctave: number;
@@ -18,6 +26,46 @@ export type Track = {
   solo: boolean;
 };
 
+// Changes hold until the next point. Binary search avoids scanning a full
+// recorded drag on every scheduled tick.
+export function valueAt(track: Track, param: Parameter, tick: number) {
+  const lane = track.automation[param];
+  if (!lane) return track[param];
+  const position = tick % loopTicks;
+  let low = 0;
+  let high = lane.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (lane[mid].tick <= position) low = mid + 1;
+    else high = mid;
+  }
+  return lane[low - 1]?.value ?? track[param];
+}
+
+function validValue(param: Parameter, value: number) {
+  switch (param) {
+    case 'octave':
+      return Number.isInteger(value) && value >= 0 && value <= maxOctave;
+    case 'volumeDb':
+      return value >= minVolumeDb && value <= maxVolumeDb;
+    case 'pan':
+      return value >= -1 && value <= 1;
+  }
+}
+
+function resumeTracks(tracks: Track[]) {
+  if (!tracks.some((track) => Object.keys(track.suspended).length))
+    return tracks;
+  return tracks.map((track) => {
+    if (!Object.keys(track.suspended).length) return track;
+    return {
+      ...track,
+      automation: { ...track.automation, ...track.suspended },
+      suspended: {},
+    };
+  });
+}
+
 function createTrack(
   id: string,
   instrument: Track['instrument'],
@@ -25,6 +73,8 @@ function createTrack(
 ): Track {
   return {
     id,
+    automation: {},
+    suspended: {},
     instrument,
     baseOctave,
     octave: 1,
@@ -48,6 +98,17 @@ export function createTracks(): Track[] {
 type SequencerState = {
   tracks: Track[];
   tempo: number;
+  recording: boolean;
+  toggleRecording(): void;
+  disarm(): void;
+  resumeAutomation(): void;
+  editParameter(
+    id: string,
+    param: Parameter,
+    value: number,
+    tick: number | null,
+  ): void;
+  clearAutomation(id: string, param: Parameter): void;
   toggleStep(id: string, step: number): void;
   setOctave(id: string, value: number): void;
   setVolumeDb(id: string, value: number): void;
@@ -58,7 +119,10 @@ type SequencerState = {
 };
 
 export function createSequencerStore() {
-  return createStore<SequencerState>((set) => {
+  return createStore<SequencerState>((set, get) => {
+    // A take starts fresh for each lane on first touch. Track lane identity
+    // outside the song data so reordering or clearing a track stays safe.
+    let written = new WeakSet<Point[]>();
     function editTrack(id: string, edit: (track: Track) => Track) {
       set((state) => {
         const index = state.tracks.findIndex((track) => track.id === id);
@@ -72,6 +136,69 @@ export function createSequencerStore() {
     return {
       tracks: createTracks(),
       tempo: defaultTempo,
+      recording: false,
+      toggleRecording() {
+        if (get().recording) return get().disarm();
+        written = new WeakSet();
+        set((state) => ({
+          recording: true,
+          tracks: resumeTracks(state.tracks),
+        }));
+      },
+      disarm() {
+        if (get().recording) set({ recording: false });
+      },
+      resumeAutomation() {
+        const current = get().tracks;
+        const tracks = resumeTracks(current);
+        if (tracks !== current) set({ tracks });
+      },
+      clearAutomation(id, param) {
+        editTrack(id, (track) => {
+          const automation = { ...track.automation };
+          const suspended = { ...track.suspended };
+          delete automation[param];
+          delete suspended[param];
+          return { ...track, automation, suspended };
+        });
+      },
+      editParameter(id, param, value, tick) {
+        if (!validValue(param, value)) return;
+        if (tick !== null && (!Number.isInteger(tick) || tick < 0)) return;
+        editTrack(id, (track) => {
+          const previous = track.automation[param];
+          if (!get().recording || tick === null) {
+            if (!previous) return { ...track, [param]: value };
+            const automation = { ...track.automation };
+            delete automation[param];
+            return {
+              ...track,
+              [param]: value,
+              automation,
+              suspended: { ...track.suspended, [param]: previous },
+            };
+          }
+
+          const position = tick % loopTicks;
+          const lane =
+            previous && written.has(previous)
+              ? [...previous]
+              : [{ tick: 0, value: track[param] }];
+          const point = { tick: position, value };
+          const index = lane.findIndex((p) => p.tick >= position);
+          if (index === -1) lane.push(point);
+          else if (lane[index].tick === position) lane[index] = point;
+          else lane.splice(index, 0, point);
+          written.add(lane);
+          const suspended = { ...track.suspended };
+          delete suspended[param];
+          return {
+            ...track,
+            automation: { ...track.automation, [param]: lane },
+            suspended,
+          };
+        });
+      },
       toggleStep(id, step) {
         if (!Number.isInteger(step) || step < 0 || step >= stepCount) return;
         editTrack(id, (track) => {
@@ -81,19 +208,13 @@ export function createSequencerStore() {
         });
       },
       setOctave(id, octave) {
-        if (!Number.isInteger(octave) || octave < 0 || octave > maxOctave)
-          return;
-        editTrack(id, (track) => ({ ...track, octave }));
+        get().editParameter(id, 'octave', octave, null);
       },
       setVolumeDb(id, volumeDb) {
-        if (volumeDb >= minVolumeDb && volumeDb <= maxVolumeDb) {
-          editTrack(id, (track) => ({ ...track, volumeDb }));
-        }
+        get().editParameter(id, 'volumeDb', volumeDb, null);
       },
       setPan(id, pan) {
-        if (pan >= -1 && pan <= 1) {
-          editTrack(id, (track) => ({ ...track, pan }));
-        }
+        get().editParameter(id, 'pan', pan, null);
       },
       toggleMute(id) {
         editTrack(id, (track) => ({ ...track, mute: !track.mute }));

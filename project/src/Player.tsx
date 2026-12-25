@@ -1,11 +1,10 @@
 import { Mixer } from './Mixer';
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { AudioEngine } from './audio/AudioEngine';
 import {
   createSequencerStore,
-  maxOctave,
   type SequencerStore,
   type Track,
 } from './store/sequencerStore';
@@ -21,10 +20,13 @@ type RowProps = StoreProps & { id: Track['id']; number: number };
 function PlaybackGrid({ store, ids }: StoreProps & { ids: string[] }) {
   const [currentStep, setCurrentStep] = useState<number | null>(null);
   const engine = useRef<AudioEngine | null>(null);
+  const recording = useStore(store, (state) => state.recording);
+  const readTick = useCallback(() => engine.current?.getLoopTick() ?? null, []);
   const [error, setError] = useState(false);
 
   useLayoutEffect(() => {
-    const unsubscribe = store.subscribe(({ tracks, tempo }) => {
+    const unsubscribe = store.subscribe(({ tracks, tempo }, previous) => {
+      if (tracks === previous.tracks && tempo === previous.tempo) return;
       engine.current?.update(tracks, tempo);
     });
     return () => {
@@ -37,23 +39,44 @@ function PlaybackGrid({ store, ids }: StoreProps & { ids: string[] }) {
   async function play() {
     setError(false);
     try {
+      store.getState().resumeAutomation();
       const { tracks, tempo } = store.getState();
       engine.current ??= new AudioEngine(tracks, tempo, setCurrentStep);
       await engine.current.play();
     } catch {
+      store.getState().disarm();
       setError(true);
     }
   }
 
   return (
     <>
-      <div className="play-pause mygtukas--container">
+      <div className="play-pause">
         <button className="play" onClick={play}>
           Play
         </button>
-        <button className="pause" onClick={() => engine.current?.stop()}>
+        <button
+          className="pause"
+          onClick={() => {
+            engine.current?.stop();
+            store.getState().disarm();
+          }}
+        >
           Stop
         </button>
+        <button
+          className="record"
+          aria-pressed={recording}
+          onClick={store.getState().toggleRecording}
+          aria-label="Record"
+        >
+          {recording
+            ? currentStep === null
+              ? 'Armed'
+              : 'Recording'
+            : 'Record'}
+        </button>
+        <Tempo store={store} />
       </div>
       {error && (
         <p className="text-white" role="alert">
@@ -69,6 +92,12 @@ function PlaybackGrid({ store, ids }: StoreProps & { ids: string[] }) {
           currentStep={currentStep}
         />
       ))}
+      <Mixer
+        store={store}
+        ids={ids}
+        readTick={readTick}
+        playing={currentStep !== null}
+      />
     </>
   );
 }
@@ -164,37 +193,6 @@ function Tempo({ store }: StoreProps) {
   );
 }
 
-function Octave({ store, id, number }: RowProps) {
-  const octave = useStore(
-    store,
-    (state) => state.tracks.find((track) => track.id === id)?.octave,
-  );
-  const [draft, setDraft] = useNumberDraft(octave);
-  if (octave === undefined) return null;
-  return (
-    <div className="field">
-      <label htmlFor={`octave-${id}`}>Octave {number}</label>
-      <input
-        id={`octave-${id}`}
-        type="number"
-        min={0}
-        max={maxOctave}
-        onBlur={() => setDraft(undefined)}
-        value={draft ?? octave}
-        onChange={(event) => {
-          const { value, valueAsNumber, validity } = event.currentTarget;
-          if (!value || !validity.valid) {
-            setDraft({ text: value, saved: octave });
-            return;
-          }
-          setDraft(undefined);
-          store.getState().setOctave(id, valueAsNumber);
-        }}
-      />
-    </div>
-  );
-}
-
 export function Sequencer({ store }: StoreProps) {
   const ids = useStore(
     store,
@@ -203,13 +201,6 @@ export function Sequencer({ store }: StoreProps) {
   return (
     <main className="kontainer">
       <PlaybackGrid store={store} ids={ids} />
-      <div className="controls">
-        <Tempo store={store} />
-        {ids.map((id, index) => (
-          <Octave key={id} store={store} id={id} number={index + 1} />
-        ))}
-      </div>
-      <Mixer store={store} ids={ids} />
     </main>
   );
 }

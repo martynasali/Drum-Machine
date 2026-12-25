@@ -58,7 +58,7 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   page.on('pageerror', (error) => errors.push(error));
 
   const tempo = page.getByLabel('Beats per Minute');
-  const octave = page.getByLabel('Octave 1');
+  const octave = page.getByRole('slider', { name: 'Track 1 octave' });
   await tempo.fill('240');
   await octave.fill('3');
   await expect(tempo).toHaveValue('240');
@@ -94,7 +94,7 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   await togglePattern(1);
   await expect.poll(hasAudio).toBe(false);
   await tempo.fill('300');
-  await page.getByLabel('Octave 4').fill('2');
+  await page.getByRole('slider', { name: 'Track 4 octave' }).fill('2');
   await togglePattern(4);
   await expect.poll(hasAudio).toBe(true);
   await stop.click();
@@ -246,4 +246,76 @@ test('playhead follows rests and live tempo edits without moving focus', async (
   });
   expect(resumed).toBe(false);
   await expect(pad).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('records all three knobs and replays the pan in the stereo output', async ({
+  page,
+}) => {
+  const record = page.getByRole('button', { name: 'Record', exact: true });
+  const play = page.getByRole('button', { name: 'Play', exact: true });
+  const stop = page.getByRole('button', { name: 'Stop', exact: true });
+  const volume = page.getByRole('slider', { name: 'Track 1 volume' });
+  const pan = page.getByRole('slider', { name: 'Track 1 pan' });
+  const octave = page.getByRole('slider', { name: 'Track 1 octave' });
+  const clear = (parameter: string) =>
+    page.getByRole('button', {
+      name: 'Clear Track 1 ' + parameter + ' automation',
+    });
+  await expect(record).toBeVisible();
+  await page.getByLabel('Beats per Minute').fill('180');
+  const row = page.getByRole('group', { name: 'Track 1', exact: true });
+  for (let step = 1; step <= 16; step += 2) {
+    await row.getByRole('button', { name: String(step), exact: true }).click();
+  }
+  await pan.press('Home');
+  await record.click();
+  await expect(record).toHaveAttribute('aria-pressed', 'true');
+  await play.click();
+  // Leave roughly half the loop at the starting values, then automate a change.
+  await row
+    .locator('[aria-current="step"]')
+    .filter({ hasText: /^([6-8])$/ })
+    .waitFor({ timeout: 5000 });
+  await pan.press('End');
+  await volume.press('ArrowDown');
+  await octave.press('ArrowUp');
+  await record.click();
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  for (const param of ['volume', 'pan', 'octave'])
+    await expect(clear(param)).toBeVisible();
+
+  const expectKnobs = async (changed: boolean) => {
+    await expect(pan).toHaveValue(changed ? '1' : '-1');
+    await expect(volume).toHaveValue(changed ? '-1' : '0');
+    await expect(octave).toHaveValue(changed ? '2' : '1');
+  };
+  // Follow the loop boundary while still playing.
+  await expectKnobs(false);
+  await expectKnobs(true);
+  await record.click();
+  await stop.click();
+  await expect(record).toHaveAttribute('aria-pressed', 'false');
+  await expectKnobs(false);
+
+  await play.click();
+  // 400 ms spans a hit at 180 BPM; a hard pan isolates one speaker.
+  const expectSide = (left: boolean) =>
+    expect
+      .poll(async () => (await peaks(page, 400)).map((peak) => peak > 0.001), {
+        intervals: [30],
+      })
+      .toEqual([left, !left]);
+  await expectSide(true);
+  await expectKnobs(true);
+  await expectSide(false);
+  await stop.click();
+  await clear('pan').click();
+  await expect(clear('pan')).toHaveCount(0);
+  await expect(clear('volume')).toBeVisible();
+  await expect(clear('octave')).toBeVisible();
+  await play.click();
+  await expect(octave).toHaveValue('2');
+  await expect(pan).toHaveValue('-1');
+  await expectSide(true);
+  await stop.click();
 });

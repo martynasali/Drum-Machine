@@ -1,5 +1,10 @@
 import { expect, test } from 'vitest';
-import { createSequencerStore } from './sequencerStore';
+import {
+  createSequencerStore,
+  loopTicks,
+  ticksPerStep,
+  valueAt,
+} from './sequencerStore';
 
 test('preserves the original voices and serializes the edited song as data', () => {
   const store = createSequencerStore();
@@ -99,4 +104,115 @@ test('soloing multiple tracks preserves independent mute choices', () => {
   expect(store.getState().tracks[0]).toMatchObject({ mute: true, solo: false });
   toggleMute(first.id);
   expect(store.getState().tracks).toEqual(tracks);
+});
+
+test('records sub-step moves as sorted, serializable points and loops them against the base', () => {
+  const store = createSequencerStore();
+  const { tracks, toggleRecording, editParameter, setVolumeDb, disarm } =
+    store.getState();
+  const { id } = tracks[0];
+  expect(ticksPerStep).toBe(24);
+  expect(loopTicks).toBe(384);
+  setVolumeDb(id, -6);
+  toggleRecording();
+  editParameter(id, 'volumeDb', -30, 15);
+  editParameter(id, 'volumeDb', -24, 15);
+  editParameter(id, 'volumeDb', -12, loopTicks + 7);
+  disarm();
+  const track = store.getState().tracks[0];
+  expect(store.getState().recording).toBe(false);
+  expect(track.volumeDb).toBe(-6);
+  expect(track.automation.volumeDb).toEqual([
+    { tick: 0, value: -6 },
+    { tick: 7, value: -12 },
+    { tick: 15, value: -24 },
+  ]);
+  expect(JSON.parse(JSON.stringify(track))).toStrictEqual(track);
+  expect(
+    [0, 6.99, 7, 15, 383, 384, 391].map((t) => valueAt(track, 'volumeDb', t)),
+  ).toEqual([-6, -6, -12, -24, -24, -6, -12]);
+  expect(valueAt(track, 'pan', 7)).toBe(0);
+});
+
+test('each take replaces only touched lanes and clear restores the original value', () => {
+  const store = createSequencerStore();
+  const { tracks, toggleRecording, editParameter, clearAutomation } =
+    store.getState();
+  const [a, b] = tracks;
+  toggleRecording();
+  editParameter(a.id, 'pan', 0.5, 0);
+  editParameter(a.id, 'octave', 3, 6);
+  editParameter(b.id, 'pan', -1, 4);
+  const old = store.getState().tracks;
+  toggleRecording();
+  toggleRecording();
+  editParameter(a.id, 'pan', -0.5, 10);
+  const latest = store.getState().tracks;
+  expect(latest[0].automation.pan).toEqual([
+    { tick: 0, value: 0 },
+    { tick: 10, value: -0.5 },
+  ]);
+  expect(old[0].automation.pan).toEqual([{ tick: 0, value: 0.5 }]);
+  expect(latest[0].automation.octave).toBe(old[0].automation.octave);
+  expect(latest[1]).toBe(old[1]);
+  clearAutomation(a.id, 'pan');
+  expect(valueAt(store.getState().tracks[0], 'pan', 10)).toBe(0);
+  expect(store.getState().tracks[0].automation).toEqual({
+    octave: old[0].automation.octave,
+  });
+});
+
+test('invalid edits are ignored, and manual moves update the base and suspend only that automation', () => {
+  const store = createSequencerStore();
+  const { tracks, toggleRecording, editParameter, disarm } = store.getState();
+  const { id } = tracks[0];
+  toggleRecording();
+  editParameter(id, 'pan', 2, 1);
+  editParameter(id, 'octave', 1.5, 1);
+  editParameter(id, 'volumeDb', -61, 1);
+  for (const tick of [-1, 0.5, NaN, Infinity])
+    editParameter(id, 'pan', 1, tick);
+  expect(store.getState().tracks).toBe(tracks);
+  editParameter(id, 'pan', 0.25, null);
+  expect(store.getState().tracks[0]).toMatchObject({
+    pan: 0.25,
+    automation: {},
+  });
+  editParameter(id, 'volumeDb', -6, 1);
+  editParameter(id, 'pan', 0.8, 2);
+  disarm();
+  editParameter(id, 'pan', -1, 3);
+  const track = store.getState().tracks[0];
+  expect(track.pan).toBe(-1);
+  expect(Object.keys(track.automation)).toEqual(['volumeDb']);
+  expect(track.suspended.pan).toBeDefined();
+  expect(valueAt(track, 'pan', 2)).toBe(-1);
+  store.getState().resumeAutomation();
+  expect(valueAt(store.getState().tracks[0], 'pan', 2)).toBe(0.8);
+  editParameter(id, 'pan', 0, null);
+  toggleRecording();
+  expect(valueAt(store.getState().tracks[0], 'pan', 2)).toBe(0.8);
+  disarm();
+  editParameter(id, 'pan', 0, null);
+  store.getState().clearAutomation(id, 'pan');
+  store.getState().resumeAutomation();
+  expect(valueAt(store.getState().tracks[0], 'pan', 2)).toBe(0);
+});
+
+test('editing before Play sets the new base without recording or retaining the old take', () => {
+  const store = createSequencerStore();
+  const { tracks, toggleRecording, editParameter, disarm, resumeAutomation } =
+    store.getState();
+  const { id } = tracks[0];
+  toggleRecording();
+  editParameter(id, 'octave', 4, 9);
+  disarm();
+  toggleRecording();
+  editParameter(id, 'octave', 2, null);
+  resumeAutomation();
+  editParameter(id, 'octave', 5, 17);
+  expect(store.getState().tracks[0].automation.octave).toEqual([
+    { tick: 0, value: 2 },
+    { tick: 17, value: 5 },
+  ]);
 });
