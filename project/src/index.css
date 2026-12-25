@@ -1,155 +1,161 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-.green{
-    box-shadow: 0px 1px 6px 4px rgba(115, 253, 170, 0.89)
+#root {
+  display: flex;
+  justify-content: center;
+  background-color: black;
 }
-#root{
-    display: flex;
-    justify-content: center;
-    background-color: black;
+html {
+  font-family: 'Karla';
+  background-color: black;
 }
-html{
-    font-family: 'Karla';
-    background-color: black;
-
-}
-.mygtukas-clicked{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3vw;
-    height: 3vw;
-    padding: 15px;
-    margin:5px;
-    border-radius: 10px;
-    /* background-color: white; */
-     box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89);
-    color: rgb(255, 255, 255);
+.mygtukas-clicked {
+  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89);
 }
 
-.mygtukas{
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 3vw;
-    height: 3vw;
-    padding: 15px;
-    margin:5px;
-    border-radius: 10px;
-    background-color: rgba(0, 0, 0, 0.89);
-    color: white;
+.mygtukas-clicked,
+.mygtukas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3vw;
+  height: 3vw;
+  padding: 15px;
+  margin: 5px;
+  border-radius: 10px;
+  background-color: rgba(0, 0, 0, 0.89);
+  color: white;
 }
-.mygtukas:hover{
-    box-shadow: 0px 1px 6px 4px rgba(255, 255, 255, 0.49)
+.mygtukas:hover {
+  box-shadow: 0px 1px 6px 4px rgba(255, 255, 255, 0.49);
 }
-.kontainer{
-    display: flex;
-    flex-direction: column;
-    width: min-content;
-    box-shadow: 1px -2px 28px 3px rgba(115, 244, 236, 0.98);
-    border-radius: 20px;
-    padding: 30px;
-    margin-top: 40px;
-    border: 1px solid rgba(0,255,255, 0.7);
-    
+.kontainer {
+  display: flex;
+  flex-direction: column;
+  width: min-content;
+  box-shadow: 1px -2px 28px 3px rgba(115, 244, 236, 0.98);
+  border-radius: 20px;
+  padding: 30px;
+  margin-top: 40px;
+  border: 1px solid rgba(0, 255, 255, 0.7);
 }
-.play-pause{
-    margin-right: 50%;
-    margin-bottom: 30px;
+.play-pause {
+  margin-right: 50%;
+  margin-bottom: 30px;
 }
-.play{
-    border-radius: 10px;
-    background-color: black;
-    color: white;
-    padding: 5px 10px;
-    border: 1px solid #4d9e64;
-    margin-left: 10px;
-    margin-right: 10px;
-    box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.49)
+.play {
+  border-radius: 10px;
+  background-color: black;
+  color: white;
+  padding: 5px 10px;
+  border: 1px solid #4d9e64;
+  margin-left: 10px;
+  margin-right: 10px;
+  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.49);
 }
-.pause{
-    border-radius: 10px;
-    background-color: black;
-    color: white;
-    padding: 5px 10px;
-    border: 1px solid #9e4d60;
-    margin-right: 10px;
-    box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.49)
+.pause {
+  border-radius: 10px;
+  background-color: black;
+  color: white;
+  padding: 5px 10px;
+  border: 1px solid #9e4d60;
+  margin-right: 10px;
+  box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.49);
 }
-.pause:hover{
-    box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.89)
+.pause:hover {
+  box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.89);
 }
-.play:hover{
-    box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89)
+.play:hover {
+  box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.89);
 }
-.mygtukas--container{
-    display: flex;
-    justify-content: flex-start;
+.mygtukas--container {
+  display: flex;
+  justify-content: flex-start;
 }
-  
-input{
-    color: black;
-    
-}
-.--octave{
-    color: white;
-    width: auto;
 
+.controls {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  margin-top: 30px;
 }
-.mui--buttons{
-    display: flex;
-    gap: 10px;
-    justify-content: center;
+.field {
+  position: relative;
+  min-width: 0;
+  flex: 1;
+  color: white;
+  font:
+    16px/23px Roboto,
+    Helvetica,
+    Arial,
+    sans-serif;
+  letter-spacing: 0.15px;
+}
+.field label {
+  position: absolute;
+  left: 10px;
+  top: -9px;
+  background: black;
+  padding-inline: 4px;
+  font-size: 12px;
+  line-height: 17.25px;
+  letter-spacing: 0.1125px;
+}
+.field input {
+  height: 56px;
+  width: 100%;
+  border: 1px solid rgb(255 255 255 / 23%);
+  border-radius: 4px;
+  padding-inline: 13px;
+}
+.field input:hover {
+  border-color: white;
+}
+.field input:focus {
+  outline: 2px solid #90caf9;
+  outline-offset: -2px;
+}
+.field:last-child input:focus {
+  outline-color: #ce93d8;
+}
+button {
+  cursor: pointer;
+}
+@media only screen and (max-width: 650px) {
+  .mygtukas--container {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr 1fr;
+
     margin-top: 30px;
-}
-#standard-number-label, #outlined-number-label{
-    color: white;
-}
+  }
+  #root {
+    display: block;
+  }
+  .kontainer {
+    width: auto;
+    margin: 15px;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 30px;
+    padding-left: 7%;
+    padding-right: 7%;
+    padding-bottom: 10%;
+  }
 
-@media only screen and (max-width:650px){
-    .mygtukas--container{
-        display: grid;
-        grid-template-columns: 1fr 1fr 1fr 1fr;
-        /* background-color: blueviolet; */
-        margin-top: 30px;
-    }
-    #root{
-        display: block;
-    }
-    .kontainer{
-        width: auto;
-        margin: 15px;
-    }
-    .mui--buttons{
-        display: grid;
-        grid-template-columns: 1fr;
-        grid-gap:30px;
-        padding-left: 7%;
-        padding-right: 7%;
-        padding-bottom: 10%;
-    }
-    .--octave{
-        margin: 0;
-    }
-    .mygtukas{
-        width:auto;
-        height: 50px;
-    }
-    .mygtukas-clicked{
-        width:auto;
-        height: 50px;
-    }
-    .play-pause{
-        margin: 0;
-        display: flex;
-        justify-content: center;
-    }
-    .play{
-        width: 80%;
-    }
-    .pause{
-        width: 80%;
-    }
+  .mygtukas,
+  .mygtukas-clicked {
+    width: auto;
+    height: 50px;
+  }
+  .play-pause {
+    margin: 0;
+    display: flex;
+    justify-content: center;
+  }
+  .play,
+  .pause {
+    width: 80%;
+  }
 }
