@@ -1,3 +1,4 @@
+import { Knob } from './Knob';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import {
@@ -12,19 +13,20 @@ type Props = { store: SequencerStore; ids: string[] };
 export function Mixer({ store, ids }: Props) {
   return (
     <section className="mixer" aria-label="Mixer">
-      <div className="mix-grid mix-heading">
+      <div className="mix-heading">
         <h2>Mixer</h2>
-        <span>Volume</span>
-        <span>Pan</span>
+        <p>Drag up or down · Shift for fine control · Double-click to reset</p>
       </div>
-      {ids.map((id, index) => (
-        <MixerRow key={id} id={id} store={store} number={index + 1} />
-      ))}
+      <div className="mix-channels">
+        {ids.map((id, index) => (
+          <MixerChannel key={id} id={id} store={store} number={index + 1} />
+        ))}
+      </div>
     </section>
   );
 }
 
-function MixerRow({
+function MixerChannel({
   store,
   id,
   number,
@@ -49,45 +51,35 @@ function MixerRow({
   const direction = pan < 0 ? 'Left' : 'Right';
   const actions = store.getState();
   return (
-    <div className="mix-grid mix-row">
+    <div className="mix-channel">
       <div className="mix-name">
         <span>{String(number).padStart(2, '0')}</span>
         {instrument}
       </div>
-      <label>
-        <span>Volume</span>
-        <input
-          type="range"
-          min={minVolumeDb}
-          max={maxVolumeDb}
-          value={volumeDb}
-          aria-label={track + ' volume'}
-          aria-valuetext={volumeDb + ' dB'}
-          onChange={(event) =>
-            actions.setVolumeDb(id, event.currentTarget.valueAsNumber)
-          }
-        />
-        <b>{volumeDb} dB</b>
-      </label>
-      <label>
-        <span>Pan</span>
-        <input
-          type="range"
-          className="pan"
-          min={-1}
-          max={1}
-          step={0.01}
-          value={pan}
-          aria-label={track + ' pan'}
-          aria-valuetext={
-            pan === 0 ? 'Center' : direction + ' ' + percent + '%'
-          }
-          onChange={(event) =>
-            actions.setPan(id, event.currentTarget.valueAsNumber)
-          }
-        />
-        <b>{pan === 0 ? 'C' : direction[0] + percent}</b>
-      </label>
+      <Knob
+        label="Volume"
+        name={track + ' volume'}
+        min={minVolumeDb}
+        max={maxVolumeDb}
+        step={1}
+        value={volumeDb}
+        display={volumeDb + ' dB'}
+        defaultValue={0}
+        onChange={(value) => actions.setVolumeDb(id, value)}
+      />
+      <Knob
+        label="Pan"
+        name={track + ' pan'}
+        min={-1}
+        max={1}
+        step={0.01}
+        value={pan}
+        display={pan === 0 ? 'C' : direction[0] + percent}
+        valueText={pan === 0 ? 'Center' : direction + ' ' + percent + '%'}
+        defaultValue={0}
+        bipolar
+        onChange={(value) => actions.setPan(id, value)}
+      />
       <div className="mix-switches">
         <button
           className="mute"

@@ -6,7 +6,7 @@ The amber underline follows the current step on every track, including rests. Th
 
 ## Mix a pattern
 
-Each mixer row matches the numbered track in the sequencer. Adjust volume from −60 to 0 dB and pan from left to right. **C** means center. Use the arrow keys to fine-tune a focused slider.
+Each mixer channel matches a numbered track. Drag a knob up to increase its value or down to decrease it. Hold Shift for finer control, or use the arrow keys. Double-click to reset volume to 0 dB or pan to center (**C**). Volume ranges from −60 to 0 dB. Pan runs from L100 to R100. Click a value to enter whole dB or a pan percentage (negative for left). Press Enter to apply or Escape to cancel.
 
 **Mute** silences a track without changing its volume. **Solo** lets you hear one or more tracks together. Muted tracks stay silent even when soloed. Clear all solos to return to the previous mix.
 
