@@ -5,7 +5,24 @@ import { AudioEngine } from './AudioEngine';
 const tone = vi.hoisted(() => ({
   draw: vi.fn<(callback: () => void, time: number) => void>(),
   resume: vi.fn<() => Promise<void>>(),
-  transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
+  transport: {
+    start: vi.fn(),
+    stop: vi.fn(),
+    bpm: { value: 0 },
+    PPQ: 192,
+    immediate: vi.fn(() => 0),
+    getTicksAtTime: vi.fn((time: number) => time * 384),
+    scheduleRepeat: vi
+      .fn<
+        (
+          tick: (time: number) => void,
+          interval: string,
+          start: number,
+        ) => number
+      >()
+      .mockReturnValue(12),
+    clear: vi.fn(),
+  },
   hit: vi.fn(),
   createVoice: vi.fn(),
   connect: vi.fn().mockReturnThis(),
@@ -65,6 +82,7 @@ vi.mock('tone', () => {
 beforeEach(() => {
   vi.clearAllMocks();
   tone.resume.mockResolvedValue(undefined);
+  tone.transport.immediate.mockReturnValue(0);
 });
 
 test('one eighth-note clock reads live edits and forwards the exact audio time', async () => {
@@ -222,8 +240,8 @@ test('live mix edits ramp only the affected output and retain voices across reor
   expect(tone.connect).toHaveBeenCalledWith(first);
   tracks[0] = { ...tracks[0], pan: 1, volumeDb: -6 };
   engine.update([...tracks].reverse(), 120);
-  expect(first.pan.linearRampTo).toHaveBeenCalledWith(1, 0.01);
-  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
+  expect(first.pan.linearRampTo).toHaveBeenCalledWith(1, 0.01, 0);
+  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01, 0);
   expect(second.pan.linearRampTo).not.toHaveBeenCalled();
   expect(second.volume.linearRampTo).not.toHaveBeenCalled();
   expect(tone.createVoice).toHaveBeenCalledTimes(4);
@@ -252,11 +270,11 @@ test('mute overrides multiple solos and unmuting restores the latest fader level
   engine.update(tracks, 120);
   expect(first.volume.linearRampTo).not.toHaveBeenCalled();
   expect(second.volume.linearRampTo).not.toHaveBeenCalled();
-  expect(third.volume.linearRampTo).toHaveBeenCalledWith(0, 0.01);
+  expect(third.volume.linearRampTo).toHaveBeenCalledWith(0, 0.01, 0);
   expect(fourth.volume.linearRampTo).not.toHaveBeenCalled();
   tracks[0] = { ...tracks[0], mute: true };
   engine.update(tracks, 120);
-  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-Infinity, 0.01);
+  expect(first.volume.linearRampTo).toHaveBeenCalledWith(-Infinity, 0.01, 0);
   const cleared = tracks.map((track) => ({
     ...track,
     solo: false,
@@ -265,13 +283,13 @@ test('mute overrides multiple solos and unmuting restores the latest fader level
   engine.update(cleared, 120);
   expect(first.volume.linearRampTo).toHaveBeenCalledOnce();
   expect(second.volume.linearRampTo).not.toHaveBeenCalled();
-  expect(fourth.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
+  expect(fourth.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01, 0);
   engine.update(
     cleared.map((track) => ({ ...track, mute: false })),
     120,
   );
-  expect(first.volume.linearRampTo).toHaveBeenLastCalledWith(-6, 0.01);
-  expect(second.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01);
+  expect(first.volume.linearRampTo).toHaveBeenLastCalledWith(-6, 0.01, 0);
+  expect(second.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01, 0);
   engine.dispose();
 });
 
@@ -313,4 +331,83 @@ test('Stop clears the playhead and old draws cannot restore it after restart or 
   engine.dispose();
   queuedDraw();
   expect(onStep.mock.calls).toEqual([[null], [0], [null]]);
+});
+
+test('timestamps gestures against audible transport time and loops octave changes on note boundaries', async () => {
+  const tracks = createTracks();
+  tracks[0].steps.fill(true);
+  tracks[0].automation = {
+    octave: [
+      { tick: 0, value: 1 },
+      { tick: 12, value: 3 },
+    ],
+  };
+  const engine = new AudioEngine(tracks, 120);
+  expect(engine.getLoopTick()).toBeNull();
+  await engine.play();
+  tone.transport.immediate.mockReturnValue(4.125);
+  expect(engine.getLoopTick()).toBe(12);
+  expect(tone.transport.getTicksAtTime).toHaveBeenLastCalledWith(4.125);
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(0, 0);
+  tick(0.25, 1);
+  tick(4, 0);
+  expect(tone.hit.mock.calls.map(([note]) => note)).toEqual(['C1', 'C3', 'C1']);
+  expect(tone.transport.scheduleRepeat).not.toHaveBeenCalled();
+  engine.stop();
+  expect(engine.getLoopTick()).toBeNull();
+  engine.dispose();
+});
+
+test('automates volume and pan between hits, respects mute, and restores live settings on clear', async () => {
+  const tracks = createTracks();
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [out] = tone.outputs.mock.instances;
+  tracks[0] = {
+    ...tracks[0],
+    automation: {
+      volumeDb: [{ tick: 12, value: -20 }],
+      pan: [{ tick: 18, value: 1 }],
+    },
+  };
+  engine.update(tracks, 120);
+  const [[substep, interval]] = tone.transport.scheduleRepeat.mock.calls;
+  expect(interval).toBe('4i');
+  substep(0.125);
+  expect(out.volume.linearRampTo).toHaveBeenLastCalledWith(-20, 0.01, 0.125);
+  substep(0.1875);
+  expect(out.pan.linearRampTo).toHaveBeenLastCalledWith(1, 0.01, 0.1875);
+  substep(4);
+  expect(out.pan.linearRampTo).toHaveBeenLastCalledWith(0, 0.01, 4);
+  expect(out.volume.linearRampTo).toHaveBeenLastCalledWith(0, 0.01, 4);
+  tracks[0] = { ...tracks[0], mute: true };
+  engine.update(tracks, 120);
+  substep(4.1875);
+  expect(out.volume.linearRampTo.mock.calls.at(-1)?.[0]).toBe(-Infinity);
+  tracks[0] = { ...tracks[0], mute: false, automation: {} };
+  engine.update(tracks, 120);
+  expect(tone.transport.clear).toHaveBeenCalledWith(12);
+  expect(out.pan.linearRampTo.mock.calls.at(-1)?.[0]).toBe(0);
+  expect(out.volume.linearRampTo.mock.calls.at(-1)?.[0]).toBe(0);
+  engine.dispose();
+});
+
+test('Stop resets automation, and scheduled callbacks cannot leak into a later run', async () => {
+  const tracks = createTracks();
+  tracks[0].automation = { pan: [{ tick: 12, value: -1 }] };
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [out] = tone.outputs.mock.instances;
+  const [old] = tone.transport.scheduleRepeat.mock.calls[0];
+  old(0.125);
+  engine.stop();
+  expect(out.pan.linearRampTo.mock.calls.at(-1)?.[0]).toBe(0);
+  expect(tone.transport.clear).toHaveBeenCalledWith(12);
+  await engine.play();
+  out.pan.linearRampTo.mockClear();
+  old(0.125);
+  expect(out.pan.linearRampTo).not.toHaveBeenCalled();
+  engine.dispose();
+  expect(tone.transport.clear).toHaveBeenCalledTimes(2);
 });

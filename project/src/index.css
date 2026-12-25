@@ -58,7 +58,9 @@ html {
   border: 1px solid rgba(0, 255, 255, 0.7);
 }
 .play-pause {
-  margin-right: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 30px;
 }
 .play {
@@ -67,8 +69,6 @@ html {
   color: white;
   padding: 5px 10px;
   border: 1px solid #4d9e64;
-  margin-left: 10px;
-  margin-right: 10px;
   box-shadow: 0px 1px 6px 4px rgba(115, 244, 236, 0.49);
 }
 .pause {
@@ -77,7 +77,6 @@ html {
   color: white;
   padding: 5px 10px;
   border: 1px solid #9e4d60;
-  margin-right: 10px;
   box-shadow: 0px 1px 6px 4px rgba(253, 115, 115, 0.49);
 }
 .pause:hover {
@@ -91,16 +90,39 @@ html {
   justify-content: flex-start;
 }
 
-.controls {
+.record {
   display: flex;
-  gap: 10px;
-  justify-content: center;
-  margin-top: 30px;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  color: #ffc2cb;
+  border: 1px solid #b45263;
+  border-radius: 10px;
+}
+.record::before {
+  content: '';
+  background: #ff7189;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.record[aria-pressed='true'] {
+  background: #ff8b9b;
+  color: #200508;
+  font-weight: 700;
+}
+.record[aria-pressed='true']::before {
+  background: currentColor;
+}
+.play-pause button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
 }
 .field {
   position: relative;
   min-width: 0;
-  flex: 1;
+  margin-left: auto;
+  width: 150px;
   color: white;
   font:
     16px/23px Roboto,
@@ -120,7 +142,7 @@ html {
   letter-spacing: 0.1125px;
 }
 .field input {
-  height: 56px;
+  height: 44px;
   width: 100%;
   border: 1px solid rgb(255 255 255 / 23%);
   border-radius: 4px;
@@ -132,9 +154,6 @@ html {
 .field input:focus {
   outline: 2px solid #90caf9;
   outline-offset: -2px;
-}
-.field:last-child input:focus {
-  outline-color: #ce93d8;
 }
 button {
   cursor: pointer;
@@ -153,15 +172,6 @@ button {
     width: auto;
     margin: 15px;
   }
-  .controls {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 30px;
-    padding-left: 7%;
-    padding-right: 7%;
-    padding-bottom: 10%;
-  }
-
   .mygtukas,
   .mygtukas-clicked {
     width: auto;
@@ -169,11 +179,29 @@ button {
   }
   .play-pause {
     margin: 0;
-    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 12px 0;
+    background: black;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .play-pause button {
+    flex: 1;
     justify-content: center;
   }
-  .play,
-  .pause {
-    width: 80%;
+  .field {
+    flex: 1 0 145px;
+    margin-top: 8px;
+  }
+}
+@media (max-width: 380px) {
+  .play-pause {
+    gap: 5px;
+  }
+  .play-pause button {
+    padding-inline: 6px;
+    font-size: 14px;
   }
 }

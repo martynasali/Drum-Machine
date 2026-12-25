@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useKnobDrag } from './useKnobDrag';
 
 type KnobProps = {
@@ -31,6 +31,7 @@ export function Knob({
   onChange,
 }: KnobProps) {
   const [draft, setDraft] = useState<string>();
+  const edited = useRef(false);
   const scale = bipolar ? 100 : 1;
   const numeric = String(Math.round(value * scale));
   const drag = useKnobDrag(value, min, max, step, onChange);
@@ -100,7 +101,9 @@ export function Knob({
         type="text"
         aria-label={name + ' value'}
         title={
-          bipolar ? 'Enter −100 (left) to 100 (right)' : 'Enter a level in dB'
+          bipolar
+            ? 'Enter −100 (left) to 100 (right)'
+            : 'Enter ' + label.toLowerCase() + ' from ' + min + ' to ' + max
         }
         value={draft ?? display}
         onMouseDown={(event) => {
@@ -114,15 +117,21 @@ export function Knob({
           setDraft(numeric);
           event.currentTarget.select();
         }}
-        onChange={(event) => setDraft(event.currentTarget.value)}
+        onChange={(event) => {
+          edited.current = true;
+          setDraft(event.currentTarget.value);
+        }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
-            event.currentTarget.value = numeric;
+            edited.current = false;
             event.currentTarget.blur();
           }
         }}
         onBlur={(event) => {
+          setDraft(undefined);
+          if (!edited.current) return;
+          edited.current = false;
           const text = event.currentTarget.value.trim().replace('−', '-');
           const next = Number(text) / scale;
           if (
@@ -132,7 +141,6 @@ export function Knob({
             next !== value
           )
             onChange(next);
-          setDraft(undefined);
         }}
       />
     </div>

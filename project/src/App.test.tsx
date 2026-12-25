@@ -15,7 +15,16 @@ import { createSequencerStore } from './store/sequencerStore';
 const audio = vi.hoisted(() => ({
   metal: vi.fn(),
   pluck: vi.fn(),
-  transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
+  transport: {
+    start: vi.fn(),
+    stop: vi.fn(),
+    bpm: { value: 0 },
+    PPQ: 192,
+    immediate: () => 0,
+    getTicksAtTime: vi.fn(() => 0),
+    scheduleRepeat: vi.fn(() => 1),
+    clear: vi.fn(),
+  },
   schedule: vi.fn<(draw: () => void, time: number) => void>(),
   tick: vi.fn<(time: number, step: number) => void>(),
 }));
@@ -61,6 +70,7 @@ vi.mock('tone', () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  audio.transport.getTicksAtTime.mockReturnValue(0);
 });
 
 test('renders four 16-step tracks and toggles a beat independently', () => {
@@ -91,7 +101,7 @@ test('octave edits transpose the metal and pluck voices independently', async ()
     const row = screen.getByRole('group', { name: `Track ${track}` });
     fireEvent.click(within(row).getByRole('button', { name: '1' }));
   }
-  fireEvent.change(screen.getByLabelText('Octave 3'), {
+  fireEvent.change(screen.getByRole('slider', { name: 'Track 3 octave' }), {
     target: { value: '2' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -101,7 +111,7 @@ test('octave edits transpose the metal and pluck voices independently', async ()
   expect(audio.metal).toHaveBeenCalledWith('C4', 0.3, 1);
   expect(audio.pluck).toHaveBeenCalledWith('C2', 0.3, 1);
 
-  fireEvent.change(screen.getByLabelText('Octave 4'), {
+  fireEvent.change(screen.getByRole('slider', { name: 'Track 4 octave' }), {
     target: { value: '0' },
   });
   fireEvent.change(screen.getByLabelText('Beats per Minute'), {
@@ -123,7 +133,7 @@ test('reordering live tracks keeps pads, octave and audio on the same instrument
       { name: '1' },
     );
   fireEvent.click(pad(4));
-  fireEvent.change(screen.getByLabelText('Octave 4'), {
+  fireEvent.change(screen.getByRole('slider', { name: 'Track 4 octave' }), {
     target: { value: '2' },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Play' }));
@@ -133,7 +143,9 @@ test('reordering live tracks keeps pads, octave and audio on the same instrument
     store.setState(({ tracks }) => ({ tracks: [...tracks].reverse() })),
   );
   expect(pad(1)).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByLabelText('Octave 1')).toHaveValue(2);
+  expect(screen.getByRole('slider', { name: 'Track 1 octave' })).toHaveValue(
+    '2',
+  );
   audio.tick(1, 0);
   expect(audio.pluck).toHaveBeenCalledWith('C3', 0.3, 1);
 
@@ -151,20 +163,24 @@ test('numeric controls follow external store edits after typing', () => {
   const store = createSequencerStore();
   render(<Sequencer store={store} />);
   const tempo = screen.getByLabelText('Beats per Minute');
-  const octave = screen.getByLabelText('Octave 1');
+  const octave = screen.getByRole('textbox', { name: 'Track 1 octave value' });
   fireEvent.change(tempo, { target: { value: '128' } });
+  fireEvent.focus(octave);
   fireEvent.change(octave, { target: { value: '3' } });
+  fireEvent.blur(octave);
+  expect(store.getState().tracks[0].octave).toBe(3);
   const { tracks, setTempo, setOctave } = store.getState();
   act(() => {
     setTempo(160);
     setOctave(tracks[0].id, 4);
   });
   expect(tempo).toHaveValue(160);
-  expect(octave).toHaveValue(4);
+  expect(octave).toHaveValue('4');
+  fireEvent.focus(octave);
   fireEvent.change(octave, { target: { value: '' } });
-  expect(octave).toHaveValue(null);
+  expect(octave).toHaveValue('');
   fireEvent.blur(octave);
-  expect(octave).toHaveValue(4);
+  expect(octave).toHaveValue('4');
 });
 
 test('the playhead follows scheduled hits and rests without moving focus or changing selection', async () => {
@@ -204,4 +220,58 @@ test('the playhead follows scheduled hits and rests without moving focus or chan
   act(() => audio.schedule.mock.calls[2][0]());
   expect(current()).toHaveLength(0);
   expect(pad).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('recording captures three independent knob lanes and Stop disarms the next take', async () => {
+  const store = createSequencerStore();
+  render(<Sequencer store={store} />);
+  const record = screen.getByRole('button', { name: 'Record' });
+  fireEvent.click(record);
+  expect(record).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await waitFor(() => expect(audio.transport.start).toHaveBeenCalledOnce());
+  const volume = screen.getByRole('slider', { name: 'Track 1 volume' });
+  const pan = screen.getByRole('slider', { name: 'Track 1 pan' });
+  const octave = screen.getByRole('slider', { name: 'Track 1 octave' });
+  audio.tick(0, 0);
+  act(() => audio.schedule.mock.calls[0][0]());
+  audio.transport.getTicksAtTime.mockReturnValue(192);
+  // A second key press or drag event can arrive before the next animation frame.
+  fireEvent.change(volume, { target: { value: '-17' } });
+  expect(volume).toHaveValue('-17');
+  fireEvent.change(volume, { target: { value: '-18' } });
+  expect(volume).toHaveValue('-18');
+  fireEvent.change(pan, { target: { value: '0.75' } });
+  fireEvent.change(octave, { target: { value: '3' } });
+  fireEvent.click(record);
+  expect(record).toHaveAttribute('aria-pressed', 'false');
+  const recorded = store.getState().tracks[0].automation;
+  expect(recorded.volumeDb?.at(-1)).toEqual({ tick: 48, value: -18 });
+  expect(recorded.pan?.at(-1)).toEqual({ tick: 48, value: 0.75 });
+  expect(recorded.octave?.at(-1)).toEqual({ tick: 48, value: 3 });
+  expect(store.getState().tracks[1].automation).toEqual({});
+
+  // Move the audio clock across the loop boundary, then back to the edits.
+  const checkFrame = (ticks: number, levels: string[]) => {
+    audio.transport.getTicksAtTime.mockReturnValue(ticks);
+    return waitFor(() => {
+      expect(volume).toHaveValue(levels[0]);
+      expect(pan).toHaveValue(levels[1]);
+      expect(octave).toHaveValue(levels[2]);
+    });
+  };
+  await checkFrame(192, ['-18', '0.75', '3']);
+  await checkFrame(1536, ['0', '0', '1']);
+  await checkFrame(1728, ['-18', '0.75', '3']);
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Clear Track 1 volume automation' }),
+  );
+  expect(store.getState().tracks[0].automation).toEqual({
+    pan: recorded.pan,
+    octave: recorded.octave,
+  });
+  fireEvent.click(record);
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  expect(record).toHaveAttribute('aria-pressed', 'false');
+  expect(store.getState().tracks[0].automation.pan).toEqual(recorded.pan);
 });
