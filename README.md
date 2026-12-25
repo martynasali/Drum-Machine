@@ -13,3 +13,7 @@ npm start
 ```
 
 Open [localhost:3000](http://localhost:3000). See the [development guide](project/README.md) for tests and production builds.
+
+## Contributing
+
+See the [engineering workflow](AGENTS.md) for checks and review guidance. The [Phase 2 proposal](docs/phase-2.md) describes the planned audio engine, track controls and playhead.
