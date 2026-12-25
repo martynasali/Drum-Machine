@@ -1,12 +1,15 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import App from './App';
+import { Sequencer } from './Player';
+import { createSequencerStore } from './store/sequencerStore';
 
 // Drive Tone's clock manually in jsdom. Playwright covers real audio output.
 const audio = vi.hoisted(() => ({
@@ -44,6 +47,10 @@ vi.mock('tone', () => {
       dispose = vi.fn();
     },
   };
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
 });
 
 test('renders four 16-step tracks and toggles a beat independently', () => {
@@ -90,4 +97,57 @@ test('octave edits transpose the metal and pluck voices independently', async ()
   expect(audio.metal).toHaveBeenCalledWith('C4', 0.3, 5);
   expect(audio.pluck).toHaveBeenCalledWith('C1', 0.3, 5);
   expect(audio.transport.start).toHaveBeenCalledOnce();
+});
+
+test('reordering live tracks keeps pads, octave and audio on the same instrument', async () => {
+  const store = createSequencerStore();
+  const { unmount } = render(<Sequencer store={store} />);
+  const pad = (row: number) =>
+    within(screen.getByRole('group', { name: `Track ${row}` })).getByRole(
+      'button',
+      { name: '1' },
+    );
+  fireEvent.click(pad(4));
+  fireEvent.change(screen.getByLabelText('Octave 4'), {
+    target: { value: '2' },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+  await waitFor(() => expect(audio.transport.start).toHaveBeenCalledOnce());
+
+  act(() =>
+    store.setState(({ tracks }) => ({ tracks: [...tracks].reverse() })),
+  );
+  expect(pad(1)).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByLabelText('Octave 1')).toHaveValue(2);
+  audio.tick(1, 0);
+  expect(audio.pluck).toHaveBeenCalledWith('C3', 0.3, 1);
+
+  fireEvent.click(pad(1));
+  fireEvent.click(pad(2));
+  audio.tick(2, 0);
+  expect(audio.pluck).toHaveBeenCalledOnce();
+  expect(audio.metal).toHaveBeenCalledWith('C3', 0.3, 2);
+  expect(audio.transport.start).toHaveBeenCalledOnce();
+  unmount();
+  expect(audio.transport.stop).toHaveBeenCalledOnce();
+});
+
+test('numeric controls follow external store edits after typing', () => {
+  const store = createSequencerStore();
+  render(<Sequencer store={store} />);
+  const tempo = screen.getByLabelText('Beats per Minute');
+  const octave = screen.getByLabelText('Octave 1');
+  fireEvent.change(tempo, { target: { value: '128' } });
+  fireEvent.change(octave, { target: { value: '3' } });
+  const { tracks, setTempo, setOctave } = store.getState();
+  act(() => {
+    setTempo(160);
+    setOctave(tracks[0].id, 4);
+  });
+  expect(tempo).toHaveValue(160);
+  expect(octave).toHaveValue(4);
+  fireEvent.change(octave, { target: { value: '' } });
+  expect(octave).toHaveValue(null);
+  fireEvent.blur(octave);
+  expect(octave).toHaveValue(4);
 });

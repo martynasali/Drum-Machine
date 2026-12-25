@@ -6,6 +6,7 @@ import {
   Sequence,
   start,
 } from 'tone';
+import { stepCount, type Track } from '../store/sequencerStore';
 
 const synth = {
   pitchDecay: 0.05,
@@ -26,26 +27,23 @@ const synth = {
   },
 };
 
-const baseOctaves = [1, 2, 3, 2];
-const stepIndices = Array.from({ length: 16 }, (_, index) => index);
-export const maxOctave = 5;
+const stepIndices = Array.from({ length: stepCount }, (_, index) => index);
 
-export function createPattern() {
-  return baseOctaves.map(() => ({
-    steps: stepIndices.map(() => false),
-    octave: 1,
-  }));
+function createVoice(instrument: Track['instrument']) {
+  switch (instrument) {
+    case 'membrane':
+      return new MembraneSynth(synth).toDestination();
+    case 'metal':
+      return new MetalSynth(synth).toDestination();
+    case 'pluck':
+      return new PluckSynth().toDestination();
+  }
 }
 
-type Pattern = ReturnType<typeof createPattern>;
+type Channel = { track: Track; voice: ReturnType<typeof createVoice> };
 
 export class AudioEngine {
-  private readonly voices = [
-    new MembraneSynth(synth).toDestination(),
-    new MembraneSynth(synth).toDestination(),
-    new MetalSynth(synth).toDestination(),
-    new PluckSynth().toDestination(),
-  ];
+  private channels = new Map<string, Channel>();
   private readonly transport = getTransport();
   private readonly sequence: Sequence<number>;
   private playing = false;
@@ -53,26 +51,50 @@ export class AudioEngine {
   private disposed = false;
 
   constructor(
-    private pattern: Pattern,
+    tracks: Track[],
     private tempo: number,
   ) {
+    this.syncTracks(tracks);
     // All tracks share one clock. Read the latest snapshot at each audio tick.
     this.sequence = new Sequence<number>(
       (time, step) => {
         if (!this.playing) return;
-        this.pattern.forEach(({ steps, octave }, track) => {
-          if (!steps[step]) return;
-          const pitch = baseOctaves[track] + octave - 1;
-          this.voices[track].triggerAttackRelease(`C${pitch}`, 0.3, time);
-        });
+        for (const { track, voice } of this.channels.values()) {
+          if (!track.steps[step]) continue;
+          const pitch = track.baseOctave + track.octave - 1;
+          voice.triggerAttackRelease(`C${pitch}`, 0.3, time);
+        }
       },
       stepIndices,
       '8n',
     ).start(0);
   }
 
-  update(pattern: Pattern, tempo: number) {
-    this.pattern = pattern;
+  private syncTracks(tracks: Track[]) {
+    const ids = new Set<string>();
+    for (const { id } of tracks) {
+      if (ids.has(id)) throw new Error(`Duplicate track ID: ${id}`);
+      ids.add(id);
+    }
+
+    const next = new Map<string, Channel>();
+    for (const track of tracks) {
+      const current = this.channels.get(track.id);
+      const voice =
+        current?.track.instrument === track.instrument
+          ? current.voice
+          : createVoice(track.instrument);
+      next.set(track.id, { track, voice });
+    }
+    for (const [id, { voice }] of this.channels) {
+      if (next.get(id)?.voice !== voice) voice.dispose();
+    }
+    this.channels = next;
+  }
+
+  update(tracks: Track[], tempo: number) {
+    if (this.disposed) return;
+    this.syncTracks(tracks);
     if (this.playing && tempo !== this.tempo) this.transport.bpm.value = tempo;
     this.tempo = tempo;
   }
@@ -107,6 +129,7 @@ export class AudioEngine {
     this.disposed = true;
     this.stop();
     this.sequence.dispose();
-    for (const voice of this.voices) voice.dispose();
+    for (const { voice } of this.channels.values()) voice.dispose();
+    this.channels.clear();
   }
 }

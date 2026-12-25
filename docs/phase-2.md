@@ -31,6 +31,8 @@ Move Tone.js ownership into `project/src/audio/`. React sends edits and transpor
 
 ### 2. Track state
 
+Each player has its own Zustand store. To change the initial kit, edit the track definitions in [sequencerStore.ts](../project/src/store/sequencerStore.ts). Give each track a unique, stable ID. A track keeps its voice when it moves to a different row. Changing its instrument replaces that voice. The mix values are data only until the mixer ships.
+
 Keep serializable track data in `project/src/store/` with stable IDs, instrument kind, pitch settings, ordered steps and mix values. React components subscribe to the values they display. An adapter passes edits to the engine. Keep Tone.js objects and clock ticks outside Zustand.
 
 - Toggle the same step on two tracks independently. Changing track order in a test preserves each track's pattern and instrument by ID.
