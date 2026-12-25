@@ -1,10 +1,10 @@
 # Phase 2 · Playback and mixing
 
-**Draft for review.** Musicians should be able to edit a running pattern, mix individual tracks and see which step is sounding without losing their place.
+**Phase 2 goal.** Musicians should be able to edit a running pattern, mix individual tracks and see which step is sounding without losing their place.
 
-## Starting point and assumptions
+## Before the audio engine extraction
 
-[Player.tsx](../project/src/Player.tsx) currently owns the grid, synths and playback. It rebuilds all four sequences whenever a pad changes. Editing any octave replaces that instrument with a membrane synth, including the metal and pluck tracks.
+[Player.tsx](../project/src/Player.tsx) owned the grid, synths and playback. It rebuilt all four sequences whenever a pad changes. Editing any octave replaced that instrument with a membrane synth, including the metal and pluck tracks.
 
 Preserve the four 16-step rows, 100 BPM default, eighth-note steps, starting sounds and responsive layout. Keep the two membrane voices, metal voice and pluck voice in that order. Compare the sound before and after each change using the same pattern.
 
@@ -64,10 +64,10 @@ npm run test:e2e
 
 Check desktop and mobile layouts and listen to each instrument. Signal measurements alone cannot establish that the timbre is unchanged.
 
-## Decisions for review
+## Agreed behavior
 
-- Should Octave transpose the played note or control the synth's pitch envelope? The current membrane control changes the envelope sweep. Proposed default is relative note transposition with the initial sound preserved.
-- Should mute override solo? Proposed rule lets several tracks solo together and keeps muted tracks silent even when soloed.
+- Octave transposes each track relative to its starting note. At 1, the tracks play C1, C2, C3 and C2. At 2, each plays one octave higher. The input accepts whole numbers from 0 to 5. Keep the instrument and pitch envelope unchanged.
+- In the mixer, mute takes priority over solo. Multiple tracks can be soloed together. When any solo is active, only soloed, unmuted tracks are audible. Clearing solo preserves mute choices.
 
 ## Deferred
 

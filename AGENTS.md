@@ -19,7 +19,7 @@ Use the relevant skills from [Addy Osmani’s Agent Skills](https://github.com/a
 - Tone.js owns musical time. Schedule notes on the audio clock. React renders the controls and playhead.
 - Keep live audio nodes, callbacks and timers out of application state. The [Phase 2 proposal](docs/phase-2.md) describes the planned Zustand store. The current app uses React state.
 - Start audio from a user gesture. Dispose sequences, instruments and listeners when their owner is replaced or unmounted. Check repeated Play and Stop cycles for duplicate hits.
-- Preserve playback position during live edits. Changing an octave should preserve the instrument. Phase 2 addresses the existing track 3 and 4 bug.
+- Preserve playback position during live edits. Octave transposes the note while preserving the original instrument and pitch envelope.
 - Cover logic with Vitest and audio changes with real Chromium playback. A signal check alone cannot prove that the correct instrument played or that timing was accurate.
 
 ## Verify and deliver

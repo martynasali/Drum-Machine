@@ -6,7 +6,7 @@ declare global {
   }
 }
 
-test('plays a pattern with edited tempo and octave, then stops', async ({
+test('applies live edits and stops cleanly across repeated playback', async ({
   page,
 }) => {
   const errors: Error[] = [];
@@ -37,12 +37,15 @@ test('plays a pattern with edited tempo and octave, then stops', async ({
 
   const pads = page.getByRole('group').getByRole('button', { pressed: false });
   await expect(pads).toHaveCount(64);
-  const track = page.getByRole('group', { name: 'Track 1' });
-  for (const step of [1, 5, 9, 13]) {
-    await track
-      .getByRole('button', { name: String(step), exact: true })
-      .click();
-  }
+  const togglePattern = async (row: number) => {
+    const track = page.getByRole('group', { name: `Track ${row}` });
+    for (const step of [1, 5, 9, 13]) {
+      await track
+        .getByRole('button', { name: String(step), exact: true })
+        .click();
+    }
+  };
+  await togglePattern(1);
   await expect(page.getByRole('button', { pressed: true })).toHaveCount(4);
 
   // At 240 BPM the pattern has a hit every 500 ms. Require silence for
@@ -61,9 +64,26 @@ test('plays a pattern with edited tempo and octave, then stops', async ({
       return false;
     });
 
-  await page.getByRole('button', { name: 'Play' }).click();
+  const play = page.getByRole('button', { name: 'Play' });
+  const stop = page.getByRole('button', { name: 'Stop' });
+  await play.click();
   await expect.poll(hasAudio).toBe(true);
-  await page.getByRole('button', { name: 'Stop' }).click();
+
+  // Empty the running grid. Wait for tails to decay so the next signal
+  // can only come from the newly enabled track.
+  await togglePattern(1);
+  await expect.poll(hasAudio).toBe(false);
+  await tempo.fill('300');
+  await page.getByLabel('Octave 4').fill('2');
+  await togglePattern(4);
+  await expect.poll(hasAudio).toBe(true);
+  await stop.click();
+  await expect.poll(hasAudio).toBe(false);
+
+  await play.click();
+  await play.click();
+  await expect.poll(hasAudio).toBe(true);
+  await stop.click();
   await expect.poll(hasAudio).toBe(false);
   expect(errors).toEqual([]);
 });
