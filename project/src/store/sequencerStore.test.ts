@@ -1,26 +1,32 @@
 import { expect, test } from 'vitest';
 import {
   createSequencerStore,
+  instrumentNames,
   loopTicks,
   ticksPerStep,
   valueAt,
 } from './sequencerStore';
 
-test('preserves the original voices and serializes the edited song as data', () => {
+test('creates the eight-voice kit and serializes the edited song as data', () => {
   const store = createSequencerStore();
   const { tracks, toggleStep, setTempo, setPitch } = store.getState();
   expect(
-    tracks.map(({ instrument, baseOctave }) => [instrument, baseOctave]),
+    tracks.map(({ id, instrument }) => [id, instrumentNames[instrument]]),
   ).toEqual([
-    ['membrane', 1],
-    ['membrane', 2],
-    ['metal', 3],
-    ['pluck', 2],
+    ['kick', 'Kick'],
+    ['snare', 'Snare'],
+    ['clap', 'Clap'],
+    ['closedHat', 'Closed hat'],
+    ['openHat', 'Open hat'],
+    ['tom', 'Tom'],
+    ['rimshot', 'Rimshot'],
+    ['percussion', 'Percussion'],
   ]);
-  expect(new Set(tracks.map((t) => t.id)).size).toBe(4);
   for (const track of tracks) {
     expect(track).toMatchObject({
       pitch: 0,
+      tone: 50,
+      decay: 50,
       steps: Array(16).fill(false),
       volumeDb: 0,
       pan: 0,
@@ -48,9 +54,9 @@ test('edits follow IDs through reorder and leave other tracks and players alone'
   toggleStep(second.id, 0);
   toggleStep(first.id, 0);
   const reordered = store.getState().tracks;
-  expect(reordered[2].id).toBe(second.id);
-  expect(reordered[2].steps[0]).toBe(true);
-  expect(reordered[3].steps[0]).toBe(false);
+  expect(reordered.at(-2)?.id).toBe(second.id);
+  expect(reordered.at(-2)?.steps[0]).toBe(true);
+  expect(reordered.at(-1)?.steps[0]).toBe(false);
   expect(createSequencerStore().getState().tracks).toEqual(tracks);
 });
 
@@ -82,6 +88,27 @@ test('pitch supports cent offsets up to four octaves either side of the original
   expect(valueAt(track, 'pitch', 12)).toBe(7.13);
   expect(valueAt(track, 'pitch', loopTicks)).toBe(-0.29);
 });
+
+test.each(['tone', 'decay'] as const)(
+  '%s supports independent edits and looping automation from 0 to 100',
+  (param) => {
+    const store = createSequencerStore();
+    const { tracks, editParameter, toggleRecording } = store.getState();
+    const { id } = tracks[7];
+    for (const value of [-1, 101, NaN, Infinity])
+      editParameter(id, param, value, null);
+    expect(store.getState().tracks).toBe(tracks);
+    editParameter(id, param, 0, null);
+    toggleRecording();
+    editParameter(id, param, 100, ticksPerStep);
+    editParameter(id, param, 101, ticksPerStep);
+    const updated = store.getState().tracks;
+    expect(updated[0]).toBe(tracks[0]);
+    expect(updated[7][param]).toBe(0);
+    expect(valueAt(updated[7], param, ticksPerStep)).toBe(100);
+    expect(valueAt(updated[7], param, loopTicks)).toBe(0);
+  },
+);
 
 test('volume and pan apply only to the selected track within mixer limits', () => {
   const store = createSequencerStore();

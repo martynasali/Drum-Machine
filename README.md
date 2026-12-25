@@ -1,16 +1,24 @@
 # [Drum Machine](https://drum-machine-henna.vercel.app/)
 
-Build a 16-step pattern with four synthesized percussion sounds. Select pads to add beats, adjust tempo and pitch, then press Play.
+Build a 16-step pattern with eight synthesized percussion sounds. Select pads to add beats, adjust tempo and pitch, then press Play.
 
-The amber underline follows the current step on every track, including rests. The turquoise glow marks beats you selected. Stop clears the playhead and the next Play starts at step one.
+The amber underline follows the current step on every track, including rests. The turquoise fill marks beats you selected. Stop clears the playhead and the next Play starts at step one.
+
+## Shape a sound
+
+Click a drum name to open its sound editor. Use **Preview** to hear a single hit without adding a step or starting playback. Adjust **Pitch** to tune it, **Tone** to shape its brightness and **Decay** to shorten or lengthen the tail. The waveform shows a synthesized hit with the current settings. Changes apply immediately to new hits. Choose **Done** or press Escape to return to the grid.
+
+The kit generates every hit from oscillators and filtered noise in Web Audio. Kick and tom use a falling pitch, snare combines a tuned body with noise, and clap layers staggered bursts. The two hats combine noise with metallic harmonics. A closed hat cuts off a ringing open hat. Rimshot combines short resonances with a click, and Percussion produces a bell sound.
+
+On narrow screens, swipe the grid sideways to reach all 16 steps. Drum names stay in place.
 
 ## Record knob automation
 
-Press **Record** to arm, then **Play**, or turn Record on while the pattern runs. Move any track’s volume, pan or pitch knob. Press Record again to finish the take and keep listening. Stop disarms recording and returns the controls to their manual settings. Play repeats the automation with the pattern.
+Press **Record** to arm, then **Play**, or turn Record on while the pattern runs. Move a mixer knob or adjust Pitch, Tone or Decay in the sound editor. Press Record again to finish the take and keep listening. Stop disarms recording and returns the controls to their manual settings. Play repeats the automation with the pattern.
 
 - Each new take replaces only the knobs you move. The other recordings keep playing.
 - Moving an automated knob with Record off pauses its automation until you press Play or Record. **Clear ×** under a knob deletes only that knob’s recording.
-- Each of the 16 steps has 24 recording positions. Values hold until the next change. Each hit uses the pitch at its step. Changing pitch leaves ringing notes alone.
+- Each of the 16 steps has 24 recording positions. Values hold until the next change. Each hit uses the sound settings at its step.
 - This records knob movements in memory. Reloading the page clears the pattern and automation.
 
 ## Mix a pattern

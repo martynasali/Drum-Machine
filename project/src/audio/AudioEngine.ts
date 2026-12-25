@@ -1,13 +1,12 @@
 import {
-  MembraneSynth,
-  MetalSynth,
-  PluckSynth,
+  WaveShaper,
   PanVol,
   getDraw,
   getTransport,
   Sequence,
   start,
 } from 'tone';
+import { DrumVoice } from './DrumVoice';
 import {
   loopTicks,
   stepCount,
@@ -16,42 +15,25 @@ import {
   type Track,
 } from '../store/sequencerStore';
 
-const synth = {
-  pitchDecay: 0.05,
-  octaves: 4,
-  oscillator: {
-    type: 'fmsine' as const,
-    phase: 140,
-    modulationType: 'sine' as const,
-    modulationIndex: 0.8,
-    partials: [1],
-  },
-  envelope: {
-    attack: 0.01,
-    decay: 0.74,
-    sustain: 0.71,
-    release: 0.05,
-    attackCurve: 'exponential' as const,
-  },
-};
-
 const stepIndices = Array.from({ length: stepCount }, (_, index) => index);
+const fadeSeconds = 0.01;
 
-function createVoice(instrument: Track['instrument']) {
-  switch (instrument) {
-    case 'membrane':
-      return new MembraneSynth(synth);
-    case 'metal':
-      return new MetalSynth(synth);
-    case 'pluck':
-      return new PluckSynth();
-  }
+// Leave normal fader levels untouched. Shape coincident drum attacks sample by
+// sample so even the first transient stays below full scale.
+function softClip(sample: number) {
+  const magnitude = Math.abs(sample);
+  const knee = 0.7;
+  if (magnitude <= knee) return sample;
+  const headroom = 0.98 - knee;
+  return (
+    Math.sign(sample) *
+    (knee + headroom * Math.tanh((magnitude - knee) / headroom))
+  );
 }
 
-const fadeSeconds = 0.01;
 type Channel = {
   track: Track;
-  voice: ReturnType<typeof createVoice>;
+  voice: DrumVoice;
   output: PanVol;
   volume: number;
   pan: number;
@@ -61,6 +43,8 @@ type Channel = {
 export class AudioEngine {
   private channels = new Map<string, Channel>();
   private readonly transport = getTransport();
+  private readonly master = new WaveShaper(softClip, 4097).toDestination();
+  private previewGeneration = 0;
   private readonly sequence: Sequence<number>;
   private playback?: symbol;
   private automationEvent?: number;
@@ -78,13 +62,20 @@ export class AudioEngine {
       (time, step) => {
         const playback = this.playback;
         if (!playback) return;
-        for (const { track, voice } of this.channels.values()) {
-          if (!track.steps[step]) continue;
-          const pitch = valueAt(track, 'pitch', step * ticksPerStep);
-          // C4 is MIDI 60. Use fractional MIDI notes to retain cents at A4 = 440 Hz.
-          const midi = 12 * (track.baseOctave + 1) + pitch;
-          const frequency = 440 * 2 ** ((midi - 69) / 12);
-          voice.triggerAttackRelease(frequency, 0.3, time);
+        // A closed hat wins simultaneous hits, regardless of track order.
+        const closed = [...this.channels.values()].some(
+          ({ track, silent }) =>
+            !silent && track.instrument === 'closedHat' && track.steps[step],
+        );
+        for (const channel of this.channels.values()) {
+          const { track, silent } = channel;
+          if (
+            !track.steps[step] ||
+            silent ||
+            (closed && track.instrument === 'openHat')
+          )
+            continue;
+          this.trigger(channel, time, step * ticksPerStep);
         }
         // Draw at the scheduled audio time, even on rests. Ignore frames from a previous run.
         if (onStep) {
@@ -96,6 +87,37 @@ export class AudioEngine {
       stepIndices,
       '8n',
     ).start(0);
+  }
+
+  private trigger(
+    { track, voice }: Channel,
+    time: number,
+    tick: number | null,
+  ) {
+    if (track.instrument === 'closedHat') {
+      for (const channel of this.channels.values()) {
+        if (channel.track.instrument === 'openHat') channel.voice.choke(time);
+      }
+    }
+    const setting = (key: 'pitch' | 'tone' | 'decay') =>
+      tick === null ? track[key] : valueAt(track, key, tick);
+    voice.trigger(time, setting('pitch'), setting('tone'), setting('decay'));
+  }
+
+  async preview(id: string) {
+    if (this.disposed) return;
+    const generation = this.previewGeneration;
+    try {
+      await start();
+    } catch (error) {
+      if (generation === this.previewGeneration) throw error;
+      return;
+    }
+    // A user may stop, unmount or edit tracks while audio is unlocking.
+    if (generation !== this.previewGeneration) return;
+    const channel = this.channels.get(id);
+    if (!channel || channel.silent) return;
+    this.trigger(channel, this.transport.immediate(), this.getLoopTick());
   }
 
   // Transport callbacks run ahead of audible time. Gestures and knob readouts
@@ -190,7 +212,7 @@ export class AudioEngine {
       // Explicit stereo preserves the original center level for mono voices.
       const output =
         current?.output ??
-        new PanVol({ pan, volume, channelCount: 2 }).toDestination();
+        new PanVol({ pan, volume, channelCount: 2 }).connect(this.master);
       if (current && (current.volume !== volume || volumeChanged)) {
         output.volume.linearRampTo(
           volume,
@@ -204,7 +226,7 @@ export class AudioEngine {
       const voice =
         current?.track.instrument === track.instrument
           ? current.voice
-          : createVoice(track.instrument).connect(output);
+          : new DrumVoice(track.instrument).connect(output);
       next.set(track.id, { track, voice, output, volume, pan, silent });
     }
     for (const [id, { voice, output }] of this.channels) {
@@ -246,6 +268,7 @@ export class AudioEngine {
   }
 
   stop() {
+    this.previewGeneration++;
     this.pending = undefined;
     if (!this.playback) return;
     this.playback = undefined;
@@ -279,5 +302,6 @@ export class AudioEngine {
     this.stop();
     this.sequence.dispose();
     this.syncTracks([]);
+    this.master.dispose();
   }
 }

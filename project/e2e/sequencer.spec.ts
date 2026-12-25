@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 declare global {
   interface Window {
     meters: AnalyserNode[][];
+    meterSize: number;
   }
 }
 
@@ -10,14 +11,20 @@ test.beforeEach(async ({ page }) => {
   // Tap the speaker output without replacing Tone.js or changing the audio path.
   await page.addInitScript(() => {
     window.meters = [];
+    window.meterSize = 2048;
     AudioNode.prototype.connect = new Proxy(AudioNode.prototype.connect, {
       apply(connect, source: AudioNode, args: unknown[]) {
-        if (args[0] === source.context.destination) {
+        // Ignore offline waveform renders. They never reach the speakers.
+        if (
+          source.context instanceof AudioContext &&
+          args[0] === source.context.destination
+        ) {
           const split = source.context.createChannelSplitter(2);
           Reflect.apply(connect, source, [split]);
           window.meters.push(
             [0, 1].map((channel) => {
               const meter = source.context.createAnalyser();
+              meter.fftSize = window.meterSize;
               split.connect(meter, channel);
               return meter;
             }),
@@ -35,7 +42,7 @@ function peaks(page: Page, durationMs: number) {
   return page.evaluate(async (duration) => {
     const until = performance.now() + duration;
     const levels = [0, 0];
-    const samples = new Float32Array(2048);
+    const samples = new Float32Array(window.meterSize);
     do {
       for (const pair of window.meters) {
         pair.forEach((meter, channel) => {
@@ -51,6 +58,98 @@ function peaks(page: Page, durationMs: number) {
   }, durationMs);
 }
 
+test('previews all eight drums and shapes clap tone and kick decay without starting playback', async ({
+  page,
+}) => {
+  // Retain short transients across the Playwright click and read the complete
+  // tail before the next preview, so one drum cannot mask a silent one.
+  await page.evaluate(() => {
+    window.meterSize = 8192;
+    for (const meter of window.meters.flat()) meter.fftSize = window.meterSize;
+  });
+  const dialog = page.getByRole('dialog');
+  async function preview(name: string) {
+    await dialog
+      .getByRole('button', { name: 'Preview ' + name, exact: true })
+      .click();
+    const sound = await page.evaluate(async () => {
+      const samples = new Float32Array(window.meterSize);
+      let energy = 0;
+      let differences = 0;
+      let start: number | undefined;
+      const deadline = performance.now() + 4000;
+      while (performance.now() < deadline) {
+        let peak = 0;
+        for (const [left] of window.meters) {
+          left.getFloatTimeDomainData(samples);
+          for (let i = 1; i < samples.length; i++) {
+            peak = Math.max(peak, Math.abs(samples[i]));
+            energy += samples[i] ** 2;
+            differences += (samples[i] - samples[i - 1]) ** 2;
+          }
+        }
+        // High frequencies change faster from sample to sample. Normalize
+        // by total energy so that gain alone cannot pass the brightness test.
+        if (peak > 0.001) start ??= performance.now();
+        else if (start !== undefined)
+          return {
+            duration: performance.now() - start,
+            brightness: differences / energy,
+          };
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+      throw new Error('Expected an audible preview followed by silence');
+    });
+    await expect(page.locator('[aria-current="step"]')).toHaveCount(0);
+    return sound;
+  }
+  const names = [
+    'Kick',
+    'Snare',
+    'Clap',
+    'Closed hat',
+    'Open hat',
+    'Tom',
+    'Rimshot',
+    'Percussion',
+  ];
+  for (const [index, name] of names.entries()) {
+    const row = page.getByRole('group', {
+      name: 'Track ' + (index + 1),
+      exact: true,
+    });
+    const edit = row.getByRole('button', { name: 'Edit ' + name, exact: true });
+    await edit.click();
+    const trace = dialog.locator('svg.waveform polyline');
+    await expect(trace).toHaveAttribute('points', /[1-9]/);
+    const tone = dialog.getByRole('slider', { name: /tone/i });
+    const decay = dialog.getByRole('slider', { name: /decay/i });
+    await expect(tone).toHaveValue('50');
+    await expect(decay).toHaveValue('50');
+    if (name === 'Kick' || name === 'Clap') {
+      const knob = name === 'Kick' ? decay : tone;
+      await knob.press('Home');
+      const low = await preview(name);
+      const before = await trace.getAttribute('points');
+      await knob.press('End');
+      await expect
+        .poll(async () => {
+          const after = await trace.getAttribute('points');
+          return !!after && after !== before;
+        })
+        .toBe(true);
+      const high = await preview(name);
+      if (name === 'Kick')
+        expect(high.duration).toBeGreaterThan(low.duration + 300);
+      else expect(high.brightness).toBeGreaterThan(low.brightness * 1.5);
+    } else await preview(name);
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(edit).toBeFocused();
+    await expect(row.getByRole('button', { pressed: true })).toHaveCount(0);
+  }
+});
+
 test('applies live edits and stops cleanly across repeated playback', async ({
   page,
 }) => {
@@ -65,9 +164,9 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   await expect(pitch).toHaveValue('3');
 
   const pads = page
-    .getByRole('group', { name: /^Track [1-4]$/ })
-    .getByRole('button', { pressed: false });
-  await expect(pads).toHaveCount(64);
+    .getByRole('group', { name: /^Track [1-8]$/ })
+    .getByRole('button', { name: /^\d+$/, pressed: false });
+  await expect(pads).toHaveCount(128);
   const togglePattern = async (row: number) => {
     const track = page.getByRole('group', { name: `Track ${row}` });
     for (const step of [1, 5, 9, 13]) {
@@ -190,7 +289,7 @@ test('playhead follows rests and live tempo edits without moving focus', async (
   await expect(current).toHaveCount(0);
 
   // Capture each rendered step in the foreground page, including steps
-  // between Playwright polls. A rest still advances all four rows.
+  // between Playwright polls. A rest still advances all eight rows.
   const history = await page.evaluateHandle(() => {
     const frames: { time: number; steps: string[][] }[] = [];
     const rows = document.querySelectorAll(
@@ -213,7 +312,7 @@ test('playhead follows rests and live tempo edits without moving focus', async (
   const count = () => history.evaluate((frames) => frames.length);
   await page.getByRole('button', { name: 'Play' }).click();
   await pad.focus();
-  await expect(current).toHaveCount(4);
+  await expect(current).toHaveCount(8);
   await expect
     .poll(count, { timeout: 11000, intervals: [100] })
     .toBeGreaterThanOrEqual(35);
@@ -226,7 +325,7 @@ test('playhead follows rests and live tempo edits without moving focus', async (
   await expect(tempo).toBeFocused();
   const frames = await history.jsonValue();
   frames.forEach(({ steps }, i) => {
-    expect(steps).toEqual(Array(4).fill([String((i % 16) + 1)]));
+    expect(steps).toEqual(Array(8).fill([String((i % 16) + 1)]));
   });
   // Average over several beats to tolerate display-frame jitter.
   const elapsed = (from: number, to: number) =>
@@ -248,7 +347,7 @@ test('playhead follows rests and live tempo edits without moving focus', async (
   await expect(pad).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('records all three knobs and replays the pan in the stereo output', async ({
+test('records volume, pitch and pan and replays the pan in the stereo output', async ({
   page,
 }) => {
   const record = page.getByRole('button', { name: 'Record', exact: true });

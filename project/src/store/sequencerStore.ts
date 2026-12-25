@@ -9,7 +9,19 @@ export const minVolumeDb = -60;
 export const maxVolumeDb = 0;
 const defaultTempo = 100;
 
-export type Parameter = 'volumeDb' | 'pan' | 'pitch';
+export const instrumentNames = {
+  kick: 'Kick',
+  snare: 'Snare',
+  clap: 'Clap',
+  closedHat: 'Closed hat',
+  openHat: 'Open hat',
+  tom: 'Tom',
+  rimshot: 'Rimshot',
+  percussion: 'Percussion',
+} as const;
+
+export type Instrument = keyof typeof instrumentNames;
+export type Parameter = 'volumeDb' | 'pan' | 'pitch' | 'tone' | 'decay';
 export type Point = { tick: number; value: number };
 export type Automation = Partial<Record<Parameter, Point[]>>;
 
@@ -17,9 +29,10 @@ export type Track = {
   automation: Automation;
   suspended: Automation;
   id: string;
-  instrument: 'membrane' | 'metal' | 'pluck';
-  baseOctave: number;
-  pitch: number; // Semitones relative to C at baseOctave, to the nearest cent.
+  instrument: Instrument;
+  pitch: number; // Semitones relative to the voice's original tuning.
+  tone: number;
+  decay: number;
   steps: boolean[];
   volumeDb: number;
   pan: number;
@@ -51,6 +64,9 @@ function validValue(param: Parameter, value: number) {
         value <= maxPitch &&
         Math.round(value * 100) / 100 === value
       );
+    case 'tone':
+    case 'decay':
+      return value >= 0 && value <= 100;
     case 'volumeDb':
       return value >= minVolumeDb && value <= maxVolumeDb;
     case 'pan':
@@ -71,18 +87,15 @@ function resumeTracks(tracks: Track[]) {
   });
 }
 
-function createTrack(
-  id: string,
-  instrument: Track['instrument'],
-  baseOctave: number,
-): Track {
+function createTrack(instrument: Instrument): Track {
   return {
-    id,
+    id: instrument,
     automation: {},
     suspended: {},
     instrument,
-    baseOctave,
     pitch: 0,
+    tone: 50,
+    decay: 50,
     steps: Array<boolean>(stepCount).fill(false),
     volumeDb: 0,
     pan: 0,
@@ -92,12 +105,7 @@ function createTrack(
 }
 
 export function createTracks(): Track[] {
-  return [
-    createTrack('membrane-1', 'membrane', 1),
-    createTrack('membrane-2', 'membrane', 2),
-    createTrack('metal', 'metal', 3),
-    createTrack('pluck', 'pluck', 2),
-  ];
+  return (Object.keys(instrumentNames) as Instrument[]).map(createTrack);
 }
 
 type SequencerState = {

@@ -24,15 +24,17 @@ const tone = vi.hoisted(() => ({
     clear: vi.fn(),
   },
   hit: vi.fn(),
+  choke: vi.fn(),
+  shape: vi.fn<(curve: (sample: number) => number) => void>(),
+  disposeWaveShaper: vi.fn(),
+  routeToMaster: vi.fn().mockReturnThis(),
   createVoice: vi.fn(),
   connect: vi.fn().mockReturnThis(),
   outputs: vi.fn(
     class {
       pan = { linearRampTo: vi.fn() };
       volume = { linearRampTo: vi.fn() };
-      toDestination() {
-        return this;
-      }
+      connect = tone.routeToMaster;
       dispose = vi.fn();
     },
   ),
@@ -48,22 +50,32 @@ const tone = vi.hoisted(() => ({
     >(),
 }));
 
-vi.mock('tone', () => {
-  class Voice {
-    constructor() {
-      tone.createVoice();
+vi.mock('./DrumVoice', () => ({
+  DrumVoice: class {
+    kind: string;
+    constructor(kind: string) {
+      this.kind = kind;
+      tone.createVoice(kind);
     }
     connect = tone.connect;
-    triggerAttackRelease = tone.hit;
+    trigger = tone.hit;
+    choke = tone.choke;
     dispose = tone.disposeVoice;
-  }
+  },
+}));
+
+vi.mock('tone', () => {
   return {
     PanVol: tone.outputs,
-    MembraneSynth: Voice,
-    MetalSynth: class extends Voice {
-      kind = 'metal';
+    WaveShaper: class {
+      constructor(curve: (sample: number) => number) {
+        tone.shape(curve);
+      }
+      toDestination() {
+        return this;
+      }
+      dispose = tone.disposeWaveShaper;
     },
-    PluckSynth: Voice,
     getDraw: () => ({ schedule: tone.draw }),
     getTransport: () => tone.transport,
     start: tone.resume,
@@ -104,8 +116,8 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   tick(0.4375, 2);
   tick(3.0625, 0);
   expect(tone.hit.mock.calls).toEqual([
-    [expect.closeTo(32.70319566, 6), 0.3, 0],
-    [expect.closeTo(130.81278265, 6), 0.3, 0.25],
+    [0, 0, 50, 50],
+    [0.25, 12, 50, 50],
   ]);
   expect(tone.transport.bpm.value).toBe(160);
   expect(tone.schedule).toHaveBeenCalledTimes(1);
@@ -120,26 +132,125 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   engine.dispose();
   expect(tone.transport.stop).toHaveBeenCalledTimes(2);
   expect(tone.disposeSequence).toHaveBeenCalledTimes(1);
-  expect(tone.disposeVoice).toHaveBeenCalledTimes(4);
+  expect(tone.disposeVoice).toHaveBeenCalledTimes(pattern.length);
+  expect(tone.routeToMaster).toHaveBeenCalledTimes(pattern.length);
+  expect(
+    new Set(tone.routeToMaster.mock.calls.map(([master]) => master)).size,
+  ).toBe(1);
+  expect(tone.disposeWaveShaper).toHaveBeenCalledOnce();
 });
 
-test('every instrument plays its transposed frequency including single cents', async () => {
+test('the master preserves normal levels and rounds peaks symmetrically below full scale', () => {
+  const engine = new AudioEngine(createTracks(), 120);
+  const [[shape]] = tone.shape.mock.calls;
+  const minus12Db = 10 ** (-12 / 20);
+  expect(shape(0)).toBe(0);
+  expect(shape(0.7)).toBe(0.7);
+  expect(shape(0.6 * minus12Db) / shape(0.6)).toBeCloseTo(minus12Db, 6);
+  expect(shape(0.9)).toBeGreaterThan(0.7);
+  expect(shape(0.9)).toBeLessThan(0.9);
+  expect(shape(1)).toBeGreaterThan(shape(0.9));
+  expect(shape(1)).toBeLessThanOrEqual(0.98);
+  expect(shape(-1)).toBe(-shape(1));
+  engine.dispose();
+});
+
+test('every step routes the precise pitch and sound settings to its own instrument', async () => {
   const tracks = createTracks();
-  const offsets = [-48, 48, -2.37, 0.01];
+  const offsets = [-48, 48, -2.37, 0.01, 0, 12.5, 1, -24];
   tracks.forEach((track, i) => {
-    track.steps[0] = true;
+    track.steps[i] = true;
     track.pitch = offsets[i];
+    track.tone = i * 10;
+    track.decay = 100 - i * 10;
   });
   const engine = new AudioEngine(tracks, 120);
   await engine.play();
   const [tick] = tone.schedule.mock.calls[0];
+  tracks.forEach((track, i) => {
+    tick(i / 4, i);
+    expect(tone.hit.mock.contexts[i]).toMatchObject({ kind: track.instrument });
+    expect(tone.hit.mock.calls[i]).toEqual([
+      i / 4,
+      offsets[i],
+      track.tone,
+      track.decay,
+    ]);
+  });
+  engine.dispose();
+});
+
+test('a closed hat cuts the ringing open hat and wins simultaneous hits unless muted', async () => {
+  const tracks = createTracks();
+  const closed = tracks.find((t) => t.instrument === 'closedHat')!;
+  const open = tracks.find((t) => t.instrument === 'openHat')!;
+  closed.steps[1] = open.steps[0] = open.steps[1] = true;
+  const engine = new AudioEngine([...tracks].reverse(), 120);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
   tick(0, 0);
-  expect(tone.hit.mock.calls.map(([hz]) => hz)).toEqual([
-    expect.closeTo(2.04394973, 6),
-    expect.closeTo(1046.5022612, 6),
-    expect.closeTo(114.07665022, 6),
-    expect.closeTo(65.44418245, 6),
+  tick(0.25, 1);
+  expect(tone.choke.mock.contexts[0]).toBe(tone.hit.mock.contexts[0]);
+  expect(tone.choke).toHaveBeenCalledWith(0.25);
+  engine.update(
+    tracks.map((track) =>
+      track === closed ? { ...track, mute: true } : track,
+    ),
+    120,
+  );
+  tick(4.25, 1);
+  expect(tone.choke).toHaveBeenCalledOnce();
+  expect(tone.hit.mock.contexts).toMatchObject([
+    { kind: 'openHat' },
+    { kind: 'closedHat' },
+    { kind: 'openHat' },
   ]);
+  engine.dispose();
+});
+
+test('preview unlocks audio and auditions manual settings without starting or editing the sequence', async () => {
+  const tracks = createTracks();
+  const track = tracks[2];
+  track.pitch = 4.25;
+  track.tone = 15;
+  track.decay = 80;
+  track.automation.pitch = [{ tick: 0, value: 5 }];
+  const engine = new AudioEngine(tracks, 120);
+  tone.transport.immediate.mockReturnValue(3.2);
+  await engine.preview(track.id);
+  expect(tone.resume).toHaveBeenCalledOnce();
+  expect(tone.transport.start).not.toHaveBeenCalled();
+  expect(tone.hit.mock.contexts[0]).toMatchObject({ kind: 'clap' });
+  expect(tone.hit.mock.calls).toEqual([[3.2, 4.25, 15, 80]]);
+  expect(track.steps.some(Boolean)).toBe(false);
+  await engine.play();
+  await engine.preview(track.id);
+  expect(tone.hit).toHaveBeenLastCalledWith(3.2, 5, 15, 80);
+  expect(tone.transport.start).toHaveBeenCalledOnce();
+  engine.dispose();
+});
+
+test('stop and dispose cancel pending previews', async () => {
+  const tracks = createTracks();
+  const engine = new AudioEngine(tracks, 120);
+  const a = engine.preview(tracks[0].id);
+  engine.stop();
+  await a;
+  const b = engine.preview(tracks[0].id);
+  engine.dispose();
+  await b;
+  expect(tone.hit).not.toHaveBeenCalled();
+});
+
+test('a cancelled preview cannot report an unlock error after a successful retry', async () => {
+  const tracks = createTracks();
+  const engine = new AudioEngine(tracks, 120);
+  tone.resume.mockRejectedValueOnce(new Error('interrupted'));
+  const cancelled = engine.preview(tracks[0].id);
+  engine.stop();
+  await engine.preview(tracks[0].id);
+  await expect(cancelled).resolves.toBeUndefined();
+  expect(tone.hit).toHaveBeenCalledOnce();
   engine.dispose();
 });
 
@@ -194,8 +305,8 @@ test('reordering tracks and changing tempo preserve each voice and pitch', async
   expect(tone.hit.mock.contexts[2]).toBe(first);
   expect(tone.hit.mock.contexts[3]).toBe(second);
   expect(tone.hit.mock.calls.slice(2)).toEqual([
-    [expect.closeTo(32.70319566, 6), 0.3, 4],
-    [expect.closeTo(65.40639133, 6), 0.3, 4.1875],
+    [4, 0, 50, 50],
+    [4.1875, 0, 50, 50],
   ]);
   expect(tone.disposeVoice).not.toHaveBeenCalled();
   engine.dispose();
@@ -209,25 +320,17 @@ test('only replaced or removed instruments are disposed during a live edit', asy
   const [tick] = tone.schedule.mock.calls[0];
   tick(0, 0);
   engine.update(
-    [
-      { ...tracks[0], instrument: 'metal', baseOctave: 4 },
-      tracks[1],
-      tracks[2],
-    ],
+    [{ ...tracks[0], instrument: 'tom', pitch: 7 }, tracks[1], tracks[2]],
     120,
   );
-  expect(tone.disposeVoice).toHaveBeenCalledTimes(2);
+  expect(tone.disposeVoice).toHaveBeenCalledTimes(tracks.length - 2);
   expect(tone.disposeVoice.mock.contexts).toContain(tone.hit.mock.contexts[0]);
   tick(4, 0);
-  expect(tone.hit.mock.contexts[1]).toMatchObject({ kind: 'metal' });
-  expect(tone.hit).toHaveBeenLastCalledWith(
-    expect.closeTo(261.6255653, 6),
-    0.3,
-    4,
-  );
+  expect(tone.hit.mock.contexts[1]).toMatchObject({ kind: 'tom' });
+  expect(tone.hit).toHaveBeenLastCalledWith(4, 7, 50, 50);
   engine.dispose();
   engine.update(tracks, 120);
-  expect(tone.disposeVoice).toHaveBeenCalledTimes(5);
+  expect(tone.disposeVoice).toHaveBeenCalledTimes(tracks.length + 1);
 });
 
 test('duplicate IDs fail before allocating voices or changing playback', async () => {
@@ -268,8 +371,8 @@ test('live mix edits ramp only the affected output and retain voices across reor
   expect(first.volume.linearRampTo).toHaveBeenCalledWith(-6, 0.01, 0);
   expect(second.pan.linearRampTo).not.toHaveBeenCalled();
   expect(second.volume.linearRampTo).not.toHaveBeenCalled();
-  expect(tone.createVoice).toHaveBeenCalledTimes(4);
-  expect(tone.outputs).toHaveBeenCalledTimes(4);
+  expect(tone.createVoice).toHaveBeenCalledTimes(tracks.length);
+  expect(tone.outputs).toHaveBeenCalledTimes(tracks.length);
   engine.update(tracks.slice(1), 120);
   expect(first.dispose).toHaveBeenCalledOnce();
   expect(second.dispose).not.toHaveBeenCalled();
@@ -328,9 +431,7 @@ test('draws rests and notes at their exact audio times across a tempo change and
   engine.update(tracks, 160);
   tick(4, 0);
   tick(4.1875, 1);
-  expect(tone.hit.mock.calls).toEqual([
-    [expect.closeTo(32.70319566, 6), 0.3, 4],
-  ]);
+  expect(tone.hit.mock.calls).toEqual([[4, 0, 50, 50]]);
   expect(onStep).not.toHaveBeenCalled();
   expect(tone.draw.mock.calls.map(([, time]) => time)).toEqual([
     3.75, 4, 4.1875,
@@ -363,6 +464,8 @@ test('timestamps gestures against audible transport time and loops fractional pi
   const tracks = createTracks();
   tracks[0].steps.fill(true);
   tracks[0].automation = {
+    tone: [{ tick: 12, value: 91 }],
+    decay: [{ tick: 12, value: 32 }],
     pitch: [
       { tick: 0, value: 0 },
       { tick: 12, value: 7.13 },
@@ -377,11 +480,13 @@ test('timestamps gestures against audible transport time and loops fractional pi
   const [tick] = tone.schedule.mock.calls[0];
   tick(0, 0);
   tick(0.25, 1);
+  tick(0.5, 2);
   tick(4, 0);
-  expect(tone.hit.mock.calls.map(([note]) => note)).toEqual([
-    expect.closeTo(32.70319566, 6),
-    expect.closeTo(49.36875576, 6),
-    expect.closeTo(32.70319566, 6),
+  expect(tone.hit.mock.calls).toEqual([
+    [0, 0, 50, 50],
+    [0.25, 7.13, 91, 32],
+    [0.5, 7.13, 91, 32],
+    [4, 0, 50, 50],
   ]);
   expect(tone.transport.scheduleRepeat).not.toHaveBeenCalled();
   engine.stop();

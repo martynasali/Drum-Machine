@@ -20,7 +20,7 @@ function controls(row: number) {
 
 test('each track starts at unity gain, centered and neither muted nor soloed', () => {
   render(<App />);
-  for (const row of [1, 2, 3, 4]) {
+  for (let row = 1; row <= 8; row++) {
     const { volume, pan, pitch, mute, solo } = controls(row);
     expect(volume).toHaveValue('0');
     expect(pitch).toHaveValue('0');
@@ -52,13 +52,13 @@ test('mixer edits follow track IDs through reordering and reflect store updates'
     store.setState(({ tracks }) => ({ tracks: [...tracks].reverse() }));
     setPan(tracks[0].id, 1);
   });
-  const moved = controls(4);
+  const moved = controls(8);
   expect(moved.volume).toHaveValue('-12');
   expect(moved.pan).toHaveValue('1');
   expect(moved.mute).toHaveAttribute('aria-pressed', 'true');
   expect(moved.solo).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(moved.solo);
-  expect(store.getState().tracks[3]).toMatchObject({ mute: true, solo: false });
+  expect(store.getState().tracks[7]).toMatchObject({ mute: true, solo: false });
 });
 
 test('the pan indicator rotates with the value and resets to center', () => {
