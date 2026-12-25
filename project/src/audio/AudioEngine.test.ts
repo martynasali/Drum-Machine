@@ -1,10 +1,12 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { AudioEngine, createPattern } from './AudioEngine';
+import { createTracks } from '../store/sequencerStore';
+import { AudioEngine } from './AudioEngine';
 
 const tone = vi.hoisted(() => ({
   resume: vi.fn<() => Promise<void>>(),
   transport: { start: vi.fn(), stop: vi.fn(), bpm: { value: 0 } },
   hit: vi.fn(),
+  createVoice: vi.fn(),
   disposeVoice: vi.fn(),
   disposeSequence: vi.fn(),
   schedule:
@@ -19,6 +21,9 @@ const tone = vi.hoisted(() => ({
 
 vi.mock('tone', () => {
   class Voice {
+    constructor() {
+      tone.createVoice();
+    }
     toDestination() {
       return this;
     }
@@ -27,7 +32,9 @@ vi.mock('tone', () => {
   }
   return {
     MembraneSynth: Voice,
-    MetalSynth: Voice,
+    MetalSynth: class extends Voice {
+      kind = 'metal';
+    },
     PluckSynth: Voice,
     getTransport: () => tone.transport,
     start: tone.resume,
@@ -49,7 +56,7 @@ beforeEach(() => {
 });
 
 test('one eighth-note clock reads live edits and forwards the exact audio time', async () => {
-  const pattern = createPattern();
+  const pattern = createTracks();
   pattern[0].steps[0] = true;
   const engine = new AudioEngine(pattern, 120);
   await engine.play();
@@ -59,7 +66,7 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   expect(duration).toBe('8n');
   expect(tone.transport.bpm.value).toBe(120);
   tick(0, 0);
-  const updated = createPattern();
+  const updated = createTracks();
   updated[3].steps[1] = true;
   updated[3].octave = 2;
   engine.update(updated, 160);
@@ -87,7 +94,7 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
 });
 
 test('Stop or disposal cancels a pending Play without a late restart', async () => {
-  const engine = new AudioEngine(createPattern(), 100);
+  const engine = new AudioEngine(createTracks(), 100);
   const first = engine.play();
   engine.stop();
   const second = engine.play();
@@ -102,7 +109,7 @@ test('Stop or disposal cancels a pending Play without a late restart', async () 
 });
 
 test('audio unlock failure permits retry', async () => {
-  const engine = new AudioEngine(createPattern(), 100);
+  const engine = new AudioEngine(createTracks(), 100);
   tone.resume.mockRejectedValueOnce(new Error('blocked'));
   await expect(engine.play()).rejects.toThrow('blocked');
   await engine.play();
@@ -111,11 +118,79 @@ test('audio unlock failure permits retry', async () => {
 });
 
 test('a cancelled audio unlock cannot report a stale error after retry', async () => {
-  const engine = new AudioEngine(createPattern(), 100);
+  const engine = new AudioEngine(createTracks(), 100);
   tone.resume.mockRejectedValueOnce(new Error('interrupted'));
   const cancelled = engine.play();
   engine.stop();
   await engine.play();
   await expect(cancelled).resolves.toBeUndefined();
+  engine.dispose();
+});
+
+test('reordering tracks and changing tempo preserve each voice and pitch', async () => {
+  const tracks = createTracks();
+  tracks[0].steps[0] = tracks[1].steps[1] = true;
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(0, 0);
+  tick(0.25, 1);
+  const [first, second] = tone.hit.mock.contexts;
+  expect(first).not.toBe(second);
+
+  engine.update([...tracks].reverse(), 160);
+  tick(4, 0);
+  tick(4.1875, 1);
+  expect(tone.hit.mock.contexts[2]).toBe(first);
+  expect(tone.hit.mock.contexts[3]).toBe(second);
+  expect(tone.hit.mock.calls.slice(2)).toEqual([
+    ['C1', 0.3, 4],
+    ['C2', 0.3, 4.1875],
+  ]);
+  expect(tone.disposeVoice).not.toHaveBeenCalled();
+  engine.dispose();
+});
+
+test('only replaced or removed instruments are disposed during a live edit', async () => {
+  const tracks = createTracks();
+  const engine = new AudioEngine(tracks, 120);
+  tracks[0].steps[0] = true;
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(0, 0);
+  engine.update(
+    [
+      { ...tracks[0], instrument: 'metal', baseOctave: 4 },
+      tracks[1],
+      tracks[2],
+    ],
+    120,
+  );
+  expect(tone.disposeVoice).toHaveBeenCalledTimes(2);
+  expect(tone.disposeVoice.mock.contexts).toContain(tone.hit.mock.contexts[0]);
+  tick(4, 0);
+  expect(tone.hit.mock.contexts[1]).toMatchObject({ kind: 'metal' });
+  expect(tone.hit).toHaveBeenLastCalledWith('C4', 0.3, 4);
+  engine.dispose();
+  engine.update(tracks, 120);
+  expect(tone.disposeVoice).toHaveBeenCalledTimes(5);
+});
+
+test('duplicate IDs fail before allocating voices or changing playback', async () => {
+  const tracks = createTracks();
+  tracks[0].steps[0] = true;
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(0, 0);
+  const duplicate = { ...tracks[1], id: 'new-track' };
+  expect(() => engine.update([duplicate, duplicate], 160)).toThrow(
+    'Duplicate track ID',
+  );
+  expect(tone.createVoice).toHaveBeenCalledTimes(tracks.length);
+  expect(tone.disposeVoice).not.toHaveBeenCalled();
+  expect(tone.transport.bpm.value).toBe(120);
+  tick(4, 0);
+  expect(tone.hit.mock.contexts[1]).toBe(tone.hit.mock.contexts[0]);
   engine.dispose();
 });
