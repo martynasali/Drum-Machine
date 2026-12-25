@@ -29,6 +29,24 @@ html {
 .mygtukas:hover {
   box-shadow: 0px 1px 6px 4px rgba(255, 255, 255, 0.49);
 }
+.mygtukas--container [aria-current='step'] {
+  position: relative;
+  color: #ffdb82;
+  background-color: #392b10;
+}
+.mygtukas--container [aria-current='step']::after {
+  content: '';
+  position: absolute;
+  bottom: 3px;
+  width: 42%;
+  height: 3px;
+  border-radius: 2px;
+  background: currentColor;
+}
+.mygtukas--container button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
 .kontainer {
   display: flex;
   flex-direction: column;

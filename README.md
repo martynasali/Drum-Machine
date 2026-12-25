@@ -2,6 +2,8 @@
 
 Build a 16-step pattern with four synthesized percussion sounds. Select pads to add beats, adjust tempo and octave, then press Play.
 
+The amber underline follows the current step on every track, including rests. The turquoise glow marks beats you selected. Stop clears the playhead and the next Play starts at step one.
+
 ## Mix a pattern
 
 Each mixer row matches the numbered track in the sequencer. Adjust volume from −60 to 0 dB and pan from left to right. **C** means center. Use the arrow keys to fine-tune a focused slider.

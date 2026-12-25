@@ -1,5 +1,5 @@
 import { Mixer } from './Mixer';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import { AudioEngine } from './audio/AudioEngine';
@@ -18,7 +18,8 @@ export default function Player() {
 type StoreProps = { store: SequencerStore };
 type RowProps = StoreProps & { id: Track['id']; number: number };
 
-function Transport({ store }: StoreProps) {
+function PlaybackGrid({ store, ids }: StoreProps & { ids: string[] }) {
+  const [currentStep, setCurrentStep] = useState<number | null>(null);
   const engine = useRef<AudioEngine | null>(null);
   const [error, setError] = useState(false);
 
@@ -37,7 +38,7 @@ function Transport({ store }: StoreProps) {
     setError(false);
     try {
       const { tracks, tempo } = store.getState();
-      engine.current ??= new AudioEngine(tracks, tempo);
+      engine.current ??= new AudioEngine(tracks, tempo, setCurrentStep);
       await engine.current.play();
     } catch {
       setError(true);
@@ -59,11 +60,25 @@ function Transport({ store }: StoreProps) {
           Could not start audio. Press Play to retry.
         </p>
       )}
+      {ids.map((id, index) => (
+        <TrackRow
+          key={id}
+          store={store}
+          id={id}
+          number={index + 1}
+          currentStep={currentStep}
+        />
+      ))}
     </>
   );
 }
 
-function TrackRow({ store, id, number }: RowProps) {
+function TrackRow({
+  store,
+  id,
+  number,
+  currentStep,
+}: RowProps & { currentStep: number | null }) {
   const steps = useStore(
     store,
     (state) => state.tracks.find((track) => track.id === id)?.steps,
@@ -75,18 +90,43 @@ function TrackRow({ store, id, number }: RowProps) {
       className="mygtukas--container"
     >
       {steps?.map((active, step) => (
-        <button
+        <StepPad
           key={step}
-          onClick={() => store.getState().toggleStep(id, step)}
-          aria-pressed={active}
-          className={!active ? 'mygtukas' : 'mygtukas-clicked'}
-        >
-          {step + 1}
-        </button>
+          store={store}
+          id={id}
+          step={step}
+          active={active}
+          current={step === currentStep}
+        />
       ))}
     </div>
   );
 }
+
+// Only the previous and current pads need to re-render on each tick.
+const StepPad = memo(function StepPad({
+  store,
+  id,
+  step,
+  active,
+  current,
+}: StoreProps & {
+  id: Track['id'];
+  step: number;
+  active: boolean;
+  current: boolean;
+}) {
+  return (
+    <button
+      onClick={() => store.getState().toggleStep(id, step)}
+      aria-pressed={active}
+      aria-current={current ? 'step' : undefined}
+      className={active ? 'mygtukas-clicked' : 'mygtukas'}
+    >
+      {step + 1}
+    </button>
+  );
+});
 
 // Only unfinished or invalid input needs local state. A store edit supersedes it.
 function useNumberDraft(value: number | undefined) {
@@ -162,10 +202,7 @@ export function Sequencer({ store }: StoreProps) {
   );
   return (
     <main className="kontainer">
-      <Transport store={store} />
-      {ids.map((id, index) => (
-        <TrackRow key={id} store={store} id={id} number={index + 1} />
-      ))}
+      <PlaybackGrid store={store} ids={ids} />
       <div className="controls">
         <Tempo store={store} />
         {ids.map((id, index) => (
