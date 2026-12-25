@@ -1,8 +1,14 @@
 import { useRef, type PointerEvent } from 'react';
 
-const travelPixels = 160;
+const travelPixels = 200;
 
-type Drag = { pointerId: number; y: number; raw?: number };
+type Drag = {
+  pointerId: number;
+  y: number;
+  current?: number;
+  remainder: number;
+  fine?: boolean;
+};
 
 // Native range controls also respond directly to touchstart. React delegates
 // that event to a passive listener, so cancel it on the input itself.
@@ -19,6 +25,7 @@ export function useKnobDrag(
   max: number,
   step: number,
   onChange: (value: number) => void,
+  pitch = false,
 ) {
   const drag = useRef<Drag | null>(null);
 
@@ -29,7 +36,11 @@ export function useKnobDrag(
     if (drag.current) return;
     event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerId: event.pointerId, y: event.clientY };
+    drag.current = {
+      pointerId: event.pointerId,
+      y: event.clientY,
+      remainder: 0,
+    };
   }
 
   function onPointerMove(event: PointerEvent<HTMLInputElement>) {
@@ -37,16 +48,27 @@ export function useKnobDrag(
     if (!active || active.pointerId !== event.pointerId) return;
 
     // Focusing the knob can commit a pending readout edit. Read the value on first move.
-    active.raw ??= value;
-    // Keep fractional movement between events so Shift can change mid-drag.
-    const delta = (active.y - event.clientY) / (event.shiftKey ? 10 : 1);
+    active.current ??= value;
+    // Keep the existing tuning offset when switching between semitones and cents.
+    if (pitch && active.fine !== event.shiftKey) active.remainder = 0;
+    active.fine = event.shiftKey;
+    const increment = pitch && !event.shiftKey ? 1 : step;
+    const perPixel = event.shiftKey
+      ? pitch
+        ? step
+        : (max - min) / travelPixels / 10
+      : (max - min) / travelPixels;
+    const delta = active.remainder + (active.y - event.clientY) * perPixel;
     active.y = event.clientY;
-    active.raw = Math.max(
+    const change = Math.round(delta / increment) * increment;
+    const next = Math.max(
       min,
-      Math.min(max, active.raw + (delta * (max - min)) / travelPixels),
+      Math.min(max, Number((active.current + change).toFixed(10))),
     );
-    const steps = Math.round((active.raw - min) / step);
-    const next = Number((min + steps * step).toFixed(10));
+    // Retain small inward movements at the limits, discard outward overshoot.
+    const atLimit = (next === min && delta < 0) || (next === max && delta > 0);
+    active.remainder = atLimit ? 0 : delta - change;
+    active.current = next;
     if (next !== value) onChange(next);
   }
 

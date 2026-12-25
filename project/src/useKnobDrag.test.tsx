@@ -5,13 +5,13 @@ import { useKnobDrag } from './useKnobDrag';
 
 function Pan() {
   const [value, setValue] = useState(0);
-  const drag = useKnobDrag(value, -1, 1, 0.01, setValue);
+  const drag = useKnobDrag(value, -1, 1, 0.001, setValue);
   return (
     <input
       type="range"
       min={-1}
       max={1}
-      step={0.01}
+      step={0.001}
       value={value}
       onChange={(event) => setValue(event.currentTarget.valueAsNumber)}
       {...drag}
@@ -35,20 +35,20 @@ test('capture tracks only the active pointer and handles interrupted drags', () 
   expect(knob).toHaveFocus();
   fireEvent.pointerMove(knob, pointer(2, 0));
   expect(knob).toHaveValue('0');
-  fireEvent.pointerMove(knob, pointer(1, 160));
+  fireEvent.pointerMove(knob, pointer(1, 150));
   expect(knob).toHaveValue('0.5');
-  fireEvent.pointerMove(knob, pointer(1, 120, true));
-  expect(knob).toHaveValue('0.55');
-  fireEvent.pointerCancel(knob, pointer(1, 120));
+  fireEvent.pointerMove(knob, pointer(1, 149, true));
+  expect(knob).toHaveValue('0.501');
+  fireEvent.pointerCancel(knob, pointer(1, 149));
   fireEvent.pointerMove(knob, pointer(1, 50));
-  expect(knob).toHaveValue('0.55');
+  expect(knob).toHaveValue('0.501');
 
   fireEvent.pointerDown(knob, pointer(3, 250));
   fireEvent.pointerMove(knob, pointer(3, 0));
   expect(knob).toHaveValue('1');
-  fireEvent.pointerMove(knob, pointer(3, 8));
+  fireEvent.pointerMove(knob, pointer(3, 10));
   expect(knob).toHaveValue('0.9');
-  fireEvent.lostPointerCapture(knob, pointer(3, 8));
+  fireEvent.lostPointerCapture(knob, pointer(3, 10));
   fireEvent.pointerMove(knob, pointer(3, 80));
   expect(knob).toHaveValue('0.9');
 });

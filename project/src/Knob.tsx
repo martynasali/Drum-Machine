@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import type { Parameter } from './store/sequencerStore';
 import { useKnobDrag } from './useKnobDrag';
 
 type KnobProps = {
@@ -8,14 +9,32 @@ type KnobProps = {
   max: number;
   step: number;
   value: number;
-  display: string;
-  valueText?: string;
+  param: Parameter;
   defaultValue: number;
-  bipolar?: boolean;
   onChange: (value: number) => void;
 };
 
 const sweep = 280;
+
+function readout(param: Parameter, value: number) {
+  if (param === 'pitch') {
+    const signed = value > 0 ? '+' + value : String(value);
+    return {
+      display: signed + ' st',
+      valueText: signed + (Math.abs(value) === 1 ? ' semitone' : ' semitones'),
+    };
+  }
+  if (param === 'pan') {
+    if (value === 0) return { display: 'C', valueText: 'Center' };
+    const percent = Math.round(Math.abs(value) * 1000) / 10;
+    const direction = value < 0 ? 'Left' : 'Right';
+    return {
+      display: direction[0] + percent,
+      valueText: direction + ' ' + percent + '%',
+    };
+  }
+  return { display: value + ' dB', valueText: value + ' dB' };
+}
 
 export function Knob({
   label,
@@ -24,20 +43,21 @@ export function Knob({
   max,
   step,
   value,
-  display,
-  valueText,
+  param,
   defaultValue,
-  bipolar,
   onChange,
 }: KnobProps) {
   const [draft, setDraft] = useState<string>();
   const edited = useRef(false);
-  const scale = bipolar ? 100 : 1;
-  const numeric = String(Math.round(value * scale));
-  const drag = useKnobDrag(value, min, max, step, onChange);
-  const angle = ((value - min) / (max - min) - 0.5) * sweep;
-  // Volume fills from the left stop. Pan grows outward from twelve o'clock.
-  const origin = bipolar ? 0 : -sweep / 2;
+  const pitch = param === 'pitch';
+  const scale = param === 'pan' ? 100 : 1;
+  const numeric = String(Number((value * scale).toFixed(pitch ? 2 : 1)));
+  const { display, valueText } = readout(param, value);
+  const drag = useKnobDrag(value, min, max, step, onChange, pitch);
+  const angleFor = (v: number) => ((v - min) / (max - min) - 0.5) * sweep;
+  const angle = angleFor(value);
+  // Pan and pitch grow from neutral. Volume fills from the left stop.
+  const origin = angleFor(param === 'volumeDb' ? min : 0);
   const length = Math.abs(angle - origin);
 
   return (
@@ -88,10 +108,27 @@ export function Knob({
           step={step}
           value={value}
           aria-label={name}
-          aria-valuetext={valueText ?? display}
+          aria-valuetext={valueText}
           aria-orientation="vertical"
-          title="Drag up or down. Hold Shift for fine control. Double-click to reset."
+          title={
+            pitch
+              ? 'Drag or use arrows for semitones. Hold Shift for cents. Double-click to reset.'
+              : 'Drag up or down. Hold Shift for fine control. Double-click to reset.'
+          }
           {...drag}
+          onKeyDown={(event) => {
+            if (!pitch) return;
+            const key = event.key;
+            const up = key === 'ArrowUp' || key === 'ArrowRight';
+            if (!up && key !== 'ArrowDown' && key !== 'ArrowLeft') return;
+            event.preventDefault();
+            const delta = (up ? 1 : -1) * (event.shiftKey ? step : 1);
+            const next = Math.max(
+              min,
+              Math.min(max, Number((value + delta).toFixed(2))),
+            );
+            if (next !== value) onChange(next);
+          }}
           onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
           onDoubleClick={() => onChange(defaultValue)}
         />
@@ -101,9 +138,15 @@ export function Knob({
         type="text"
         aria-label={name + ' value'}
         title={
-          bipolar
+          param === 'pan'
             ? 'Enter −100 (left) to 100 (right)'
-            : 'Enter ' + label.toLowerCase() + ' from ' + min + ' to ' + max
+            : pitch
+              ? 'Enter semitones from ' +
+                min +
+                ' to +' +
+                max +
+                ' to two decimal places'
+              : 'Enter ' + label.toLowerCase() + ' from ' + min + ' to ' + max
         }
         value={draft ?? display}
         onMouseDown={(event) => {
@@ -133,14 +176,12 @@ export function Knob({
           if (!edited.current) return;
           edited.current = false;
           const text = event.currentTarget.value.trim().replace('−', '-');
-          const next = Number(text) / scale;
-          if (
-            /^[+-]?\d+$/.test(text) &&
-            next >= min &&
-            next <= max &&
-            next !== value
-          )
-            onChange(next);
+          const pattern = pitch
+            ? /^[+-]?(?:\d+|\d*\.\d{1,2})$/
+            : /^[+-]?(?:\d+|\d*\.\d)$/;
+          if (!pattern.test(text)) return;
+          const next = Number((Number(text) / scale).toFixed(3));
+          if (next >= min && next <= max && next !== value) onChange(next);
         }}
       />
     </div>

@@ -58,11 +58,11 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   page.on('pageerror', (error) => errors.push(error));
 
   const tempo = page.getByLabel('Beats per Minute');
-  const octave = page.getByRole('slider', { name: 'Track 1 octave' });
+  const pitch = page.getByRole('slider', { name: 'Track 1 pitch' });
   await tempo.fill('240');
-  await octave.fill('3');
+  await pitch.fill('3');
   await expect(tempo).toHaveValue('240');
-  await expect(octave).toHaveValue('3');
+  await expect(pitch).toHaveValue('3');
 
   const pads = page
     .getByRole('group', { name: /^Track [1-4]$/ })
@@ -94,7 +94,7 @@ test('applies live edits and stops cleanly across repeated playback', async ({
   await togglePattern(1);
   await expect.poll(hasAudio).toBe(false);
   await tempo.fill('300');
-  await page.getByRole('slider', { name: 'Track 4 octave' }).fill('2');
+  await page.getByRole('slider', { name: 'Track 4 pitch' }).fill('2');
   await togglePattern(4);
   await expect.poll(hasAudio).toBe(true);
   await stop.click();
@@ -145,7 +145,7 @@ test('mixes live stereo output and keeps muted tracks silent during solo', async
 
   await expectOutput(true, true);
   const [fullLeft, fullRight] = await levels();
-  for (let db = 0; db < 12; db++) await volume.press('ArrowLeft');
+  await volume.fill('-12');
   await expect(volume).toHaveValue('-12');
   await expect
     .poll(async () => {
@@ -256,7 +256,7 @@ test('records all three knobs and replays the pan in the stereo output', async (
   const stop = page.getByRole('button', { name: 'Stop', exact: true });
   const volume = page.getByRole('slider', { name: 'Track 1 volume' });
   const pan = page.getByRole('slider', { name: 'Track 1 pan' });
-  const octave = page.getByRole('slider', { name: 'Track 1 octave' });
+  const pitch = page.getByRole('slider', { name: 'Track 1 pitch' });
   const clear = (parameter: string) =>
     page.getByRole('button', {
       name: 'Clear Track 1 ' + parameter + ' automation',
@@ -278,16 +278,16 @@ test('records all three knobs and replays the pan in the stereo output', async (
     .waitFor({ timeout: 5000 });
   await pan.press('End');
   await volume.press('ArrowDown');
-  await octave.press('ArrowUp');
+  await pitch.press('Shift+ArrowUp');
   await record.click();
   await expect(record).toHaveAttribute('aria-pressed', 'false');
-  for (const param of ['volume', 'pan', 'octave'])
+  for (const param of ['volume', 'pan', 'pitch'])
     await expect(clear(param)).toBeVisible();
 
   const expectKnobs = async (changed: boolean) => {
     await expect(pan).toHaveValue(changed ? '1' : '-1');
-    await expect(volume).toHaveValue(changed ? '-1' : '0');
-    await expect(octave).toHaveValue(changed ? '2' : '1');
+    await expect(volume).toHaveValue(changed ? '-0.1' : '0');
+    await expect(pitch).toHaveValue(changed ? '0.01' : '0');
   };
   // Follow the loop boundary while still playing.
   await expectKnobs(false);
@@ -312,9 +312,9 @@ test('records all three knobs and replays the pan in the stereo output', async (
   await clear('pan').click();
   await expect(clear('pan')).toHaveCount(0);
   await expect(clear('volume')).toBeVisible();
-  await expect(clear('octave')).toBeVisible();
+  await expect(clear('pitch')).toBeVisible();
   await play.click();
-  await expect(octave).toHaveValue('2');
+  await expect(pitch).toHaveValue('0.01');
   await expect(pan).toHaveValue('-1');
   await expectSide(true);
   await stop.click();

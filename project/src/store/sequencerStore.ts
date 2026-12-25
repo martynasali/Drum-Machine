@@ -3,12 +3,13 @@ import { createStore } from 'zustand/vanilla';
 export const stepCount = 16;
 export const ticksPerStep = 24;
 export const loopTicks = stepCount * ticksPerStep;
-export const maxOctave = 5;
+export const minPitch = -12;
+export const maxPitch = 48;
 export const minVolumeDb = -60;
 export const maxVolumeDb = 0;
 const defaultTempo = 100;
 
-export type Parameter = 'volumeDb' | 'pan' | 'octave';
+export type Parameter = 'volumeDb' | 'pan' | 'pitch';
 export type Point = { tick: number; value: number };
 export type Automation = Partial<Record<Parameter, Point[]>>;
 
@@ -18,7 +19,7 @@ export type Track = {
   id: string;
   instrument: 'membrane' | 'metal' | 'pluck';
   baseOctave: number;
-  octave: number;
+  pitch: number; // Semitones relative to C at baseOctave, to the nearest cent.
   steps: boolean[];
   volumeDb: number;
   pan: number;
@@ -44,8 +45,12 @@ export function valueAt(track: Track, param: Parameter, tick: number) {
 
 function validValue(param: Parameter, value: number) {
   switch (param) {
-    case 'octave':
-      return Number.isInteger(value) && value >= 0 && value <= maxOctave;
+    case 'pitch':
+      return (
+        value >= minPitch &&
+        value <= maxPitch &&
+        Math.round(value * 100) / 100 === value
+      );
     case 'volumeDb':
       return value >= minVolumeDb && value <= maxVolumeDb;
     case 'pan':
@@ -77,7 +82,7 @@ function createTrack(
     suspended: {},
     instrument,
     baseOctave,
-    octave: 1,
+    pitch: 0,
     steps: Array<boolean>(stepCount).fill(false),
     volumeDb: 0,
     pan: 0,
@@ -110,7 +115,7 @@ type SequencerState = {
   ): void;
   clearAutomation(id: string, param: Parameter): void;
   toggleStep(id: string, step: number): void;
-  setOctave(id: string, value: number): void;
+  setPitch(id: string, value: number): void;
   setVolumeDb(id: string, value: number): void;
   setPan(id: string, value: number): void;
   toggleMute(id: string): void;
@@ -207,8 +212,8 @@ export function createSequencerStore() {
           return { ...track, steps };
         });
       },
-      setOctave(id, octave) {
-        get().editParameter(id, 'octave', octave, null);
+      setPitch(id, pitch) {
+        get().editParameter(id, 'pitch', pitch, null);
       },
       setVolumeDb(id, volumeDb) {
         get().editParameter(id, 'volumeDb', volumeDb, null);

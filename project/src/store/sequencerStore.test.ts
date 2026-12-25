@@ -8,7 +8,7 @@ import {
 
 test('preserves the original voices and serializes the edited song as data', () => {
   const store = createSequencerStore();
-  const { tracks, toggleStep, setTempo, setOctave } = store.getState();
+  const { tracks, toggleStep, setTempo, setPitch } = store.getState();
   expect(
     tracks.map(({ instrument, baseOctave }) => [instrument, baseOctave]),
   ).toEqual([
@@ -20,7 +20,7 @@ test('preserves the original voices and serializes the edited song as data', () 
   expect(new Set(tracks.map((t) => t.id)).size).toBe(4);
   for (const track of tracks) {
     expect(track).toMatchObject({
-      octave: 1,
+      pitch: 0,
       steps: Array(16).fill(false),
       volumeDb: 0,
       pan: 0,
@@ -29,11 +29,11 @@ test('preserves the original voices and serializes the edited song as data', () 
     });
   }
   toggleStep(tracks[2].id, 15);
-  setOctave(tracks[2].id, 3);
+  setPitch(tracks[2].id, -3.25);
   setTempo(140);
   const state = store.getState();
   expect(state.tempo).toBe(140);
-  expect(state.tracks[2].octave).toBe(3);
+  expect(state.tracks[2].pitch).toBe(-3.25);
   const data = { tracks: state.tracks, tempo: state.tempo };
   expect(JSON.parse(JSON.stringify(data))).toStrictEqual(data);
 });
@@ -56,15 +56,31 @@ test('edits follow IDs through reorder and leave other tracks and players alone'
 
 test('rejects invalid edits and falls back to 100 BPM for invalid tempo', () => {
   const store = createSequencerStore();
-  const { tracks, setTempo, setOctave, toggleStep } = store.getState();
+  const { tracks, setTempo, setPitch, toggleStep } = store.getState();
   setTempo(120);
   setTempo(NaN);
   expect(store.getState().tempo).toBe(100);
-  setOctave(tracks[0].id, 1.5);
-  setOctave(tracks[0].id, 6);
+  for (const pitch of [-12.01, 48.01, 1.001, NaN, Infinity])
+    setPitch(tracks[0].id, pitch);
   toggleStep(tracks[0].id, 16);
   toggleStep('unknown', 0);
   expect(store.getState().tracks).toBe(tracks);
+});
+
+test('pitch spans five octaves in cents relative to the original note', () => {
+  const store = createSequencerStore();
+  const { tracks, setPitch, toggleRecording, editParameter } = store.getState();
+  const { id } = tracks[0];
+  for (const pitch of [-12, 48, 0.01, -0.29]) {
+    setPitch(id, pitch);
+    expect(store.getState().tracks[0].pitch).toBe(pitch);
+  }
+  toggleRecording();
+  editParameter(id, 'pitch', 7.13, 12);
+  const track = store.getState().tracks[0];
+  expect(valueAt(track, 'pitch', 11)).toBe(-0.29);
+  expect(valueAt(track, 'pitch', 12)).toBe(7.13);
+  expect(valueAt(track, 'pitch', loopTicks)).toBe(-0.29);
 });
 
 test('volume and pan apply only to the selected track within mixer limits', () => {
@@ -141,7 +157,7 @@ test('each take replaces only touched lanes and clear restores the original valu
   const [a, b] = tracks;
   toggleRecording();
   editParameter(a.id, 'pan', 0.5, 0);
-  editParameter(a.id, 'octave', 3, 6);
+  editParameter(a.id, 'pitch', 3, 6);
   editParameter(b.id, 'pan', -1, 4);
   const old = store.getState().tracks;
   toggleRecording();
@@ -153,12 +169,12 @@ test('each take replaces only touched lanes and clear restores the original valu
     { tick: 10, value: -0.5 },
   ]);
   expect(old[0].automation.pan).toEqual([{ tick: 0, value: 0.5 }]);
-  expect(latest[0].automation.octave).toBe(old[0].automation.octave);
+  expect(latest[0].automation.pitch).toBe(old[0].automation.pitch);
   expect(latest[1]).toBe(old[1]);
   clearAutomation(a.id, 'pan');
   expect(valueAt(store.getState().tracks[0], 'pan', 10)).toBe(0);
   expect(store.getState().tracks[0].automation).toEqual({
-    octave: old[0].automation.octave,
+    pitch: old[0].automation.pitch,
   });
 });
 
@@ -168,7 +184,7 @@ test('invalid edits are ignored, and manual moves update the base and suspend on
   const { id } = tracks[0];
   toggleRecording();
   editParameter(id, 'pan', 2, 1);
-  editParameter(id, 'octave', 1.5, 1);
+  editParameter(id, 'pitch', 1.505, 1);
   editParameter(id, 'volumeDb', -61, 1);
   for (const tick of [-1, 0.5, NaN, Infinity])
     editParameter(id, 'pan', 1, tick);
@@ -205,13 +221,13 @@ test('editing before Play sets the new base without recording or retaining the o
     store.getState();
   const { id } = tracks[0];
   toggleRecording();
-  editParameter(id, 'octave', 4, 9);
+  editParameter(id, 'pitch', 4, 9);
   disarm();
   toggleRecording();
-  editParameter(id, 'octave', 2, null);
+  editParameter(id, 'pitch', 2, null);
   resumeAutomation();
-  editParameter(id, 'octave', 5, 17);
-  expect(store.getState().tracks[0].automation.octave).toEqual([
+  editParameter(id, 'pitch', 5, 17);
+  expect(store.getState().tracks[0].automation.pitch).toEqual([
     { tick: 0, value: 2 },
     { tick: 17, value: 5 },
   ]);

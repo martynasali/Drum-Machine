@@ -11,7 +11,7 @@ function controls(row: number) {
     new RegExp(`^Track ${row} ${control}$`, 'i');
   return {
     volume: screen.getByRole('slider', { name: name('volume') }),
-    octave: screen.getByRole('slider', { name: name('octave') }),
+    pitch: screen.getByRole('slider', { name: name('pitch') }),
     pan: screen.getByRole('slider', { name: name('pan') }),
     mute: screen.getByRole('button', { name: name('mute') }),
     solo: screen.getByRole('button', { name: name('solo') }),
@@ -21,9 +21,9 @@ function controls(row: number) {
 test('each track starts at unity gain, centered and neither muted nor soloed', () => {
   render(<App />);
   for (const row of [1, 2, 3, 4]) {
-    const { volume, pan, octave, mute, solo } = controls(row);
+    const { volume, pan, pitch, mute, solo } = controls(row);
     expect(volume).toHaveValue('0');
-    expect(octave).toHaveValue('1');
+    expect(pitch).toHaveValue('0');
     expect(pan).toHaveValue('0');
     expect(mute).toHaveAttribute('aria-pressed', 'false');
     expect(solo).toHaveAttribute('aria-pressed', 'false');
@@ -78,33 +78,82 @@ test('enter exact knob values or cancel the edit', () => {
   const { volume, pan } = controls(1);
   const input = screen.getByRole('textbox', { name: 'Track 1 volume value' });
   fireEvent.focus(input);
-  fireEvent.change(input, { target: { value: '-13' } });
+  fireEvent.change(input, { target: { value: '-13.4' } });
   fireEvent.blur(input);
-  expect(volume).toHaveValue('-13');
+  expect(volume).toHaveValue('-13.4');
   const balance = screen.getByRole('textbox', { name: 'Track 1 pan value' });
   fireEvent.focus(balance);
-  fireEvent.change(balance, { target: { value: '-35' } });
+  fireEvent.change(balance, { target: { value: '-35.7' } });
   fireEvent.blur(balance);
-  expect(pan).toHaveValue('-0.35');
-  expect(balance).toHaveValue('L35');
+  expect(pan).toHaveValue('-0.357');
+  expect(balance).toHaveValue('L35.7');
+  expect(pan).toHaveAttribute('aria-valuetext', 'Left 35.7%');
   fireEvent.focus(balance);
+  expect(balance).toHaveValue('-35.7');
   fireEvent.change(balance, { target: { value: '75' } });
   fireEvent.keyDown(balance, { key: 'Escape' });
   fireEvent.blur(balance);
-  expect(pan).toHaveValue('-0.35');
+  expect(pan).toHaveValue('-0.357');
 });
 
-test('octave rotates in whole octaves and double-click restores the original pitch', () => {
+test('readouts reject extra decimal places and out-of-range pitches', () => {
   render(<App />);
-  const { octave } = controls(1);
-  expect(octave).toHaveAttribute('min', '0');
-  expect(octave).toHaveAttribute('max', '5');
-  expect(octave).toHaveAttribute('step', '1');
-  const pointer = octave.closest('.knob')?.querySelector('[data-pointer]');
+  const { volume, pan, pitch } = controls(1);
+  for (const [name, value] of [
+    ['volume', '-1.23'],
+    ['pan', '12.34'],
+    ['pitch', '1.555'],
+    ['pitch', '-12.01'],
+    ['pitch', '48.01'],
+  ]) {
+    const input = screen.getByRole('textbox', {
+      name: 'Track 1 ' + name + ' value',
+    });
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value } });
+    fireEvent.blur(input);
+  }
+  expect(volume).toHaveValue('0');
+  expect(pan).toHaveValue('0');
+  expect(pitch).toHaveValue('0');
+});
+
+test('pitch accepts signed cent offsets and double-click restores the original pitch', () => {
+  render(<App />);
+  const { pitch } = controls(1);
+  expect(pitch).toHaveAttribute('min', '-12');
+  expect(pitch).toHaveAttribute('max', '48');
+  expect(pitch).toHaveAttribute('step', '0.01');
+  const pointer = pitch.closest('.knob')?.querySelector('[data-pointer]');
   const initial = pointer?.getAttribute('transform');
-  fireEvent.change(octave, { target: { value: '4' } });
+  const input = screen.getByRole('textbox', { name: 'Track 1 pitch value' });
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value: '+4.25' } });
+  fireEvent.blur(input);
+  expect(pitch).toHaveValue('4.25');
+  expect(input).toHaveValue('+4.25 st');
+  expect(pitch).toHaveAttribute('aria-valuetext', '+4.25 semitones');
+  fireEvent.focus(input);
+  expect(input).toHaveValue('4.25');
+  fireEvent.blur(input);
   expect(pointer).not.toHaveAttribute('transform', initial);
-  fireEvent.doubleClick(octave);
-  expect(octave).toHaveValue('1');
+  fireEvent.doubleClick(pitch);
+  expect(pitch).toHaveValue('0');
   expect(pointer).toHaveAttribute('transform', initial);
+});
+
+test('slow drags can leave both ends of the pitch range', () => {
+  render(<App />);
+  const { pitch } = controls(1);
+  pitch.setPointerCapture = vi.fn();
+  const pointer = (clientY: number) => ({ pointerId: 1, button: 0, clientY });
+  fireEvent.pointerDown(pitch, pointer(200));
+  fireEvent.pointerMove(pitch, pointer(300));
+  expect(pitch).toHaveValue('-12');
+  for (let y = 299; y >= 290; y--) fireEvent.pointerMove(pitch, pointer(y));
+  expect(pitch).toHaveValue('-9');
+  fireEvent.pointerMove(pitch, pointer(0));
+  expect(pitch).toHaveValue('48');
+  for (let y = 1; y <= 10; y++) fireEvent.pointerMove(pitch, pointer(y));
+  expect(pitch).toHaveValue('45');
 });
