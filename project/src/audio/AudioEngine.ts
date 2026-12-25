@@ -80,11 +80,11 @@ export class AudioEngine {
         if (!playback) return;
         for (const { track, voice } of this.channels.values()) {
           if (!track.steps[step]) continue;
-          const pitch =
-            track.baseOctave +
-            valueAt(track, 'octave', step * ticksPerStep) -
-            1;
-          voice.triggerAttackRelease(`C${pitch}`, 0.3, time);
+          const pitch = valueAt(track, 'pitch', step * ticksPerStep);
+          // C4 is MIDI 60. Use fractional MIDI notes to retain cents at A4 = 440 Hz.
+          const midi = 12 * (track.baseOctave + 1) + pitch;
+          const frequency = 440 * 2 ** ((midi - 69) / 12);
+          voice.triggerAttackRelease(frequency, 0.3, time);
         }
         // Draw at the scheduled audio time, even on rests. Ignore frames from a previous run.
         if (onStep) {

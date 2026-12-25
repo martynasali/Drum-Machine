@@ -98,14 +98,14 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   tick(0, 0);
   const updated = createTracks();
   updated[3].steps[1] = true;
-  updated[3].octave = 2;
+  updated[3].pitch = 12;
   engine.update(updated, 160);
   tick(0.25, 1);
   tick(0.4375, 2);
   tick(3.0625, 0);
   expect(tone.hit.mock.calls).toEqual([
-    ['C1', 0.3, 0],
-    ['C3', 0.3, 0.25],
+    [expect.closeTo(32.70319566, 6), 0.3, 0],
+    [expect.closeTo(130.81278265, 6), 0.3, 0.25],
   ]);
   expect(tone.transport.bpm.value).toBe(160);
   expect(tone.schedule).toHaveBeenCalledTimes(1);
@@ -121,6 +121,26 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
   expect(tone.transport.stop).toHaveBeenCalledTimes(2);
   expect(tone.disposeSequence).toHaveBeenCalledTimes(1);
   expect(tone.disposeVoice).toHaveBeenCalledTimes(4);
+});
+
+test('every instrument plays its transposed frequency including single cents', async () => {
+  const tracks = createTracks();
+  const offsets = [-48, 48, -2.37, 0.01];
+  tracks.forEach((track, i) => {
+    track.steps[0] = true;
+    track.pitch = offsets[i];
+  });
+  const engine = new AudioEngine(tracks, 120);
+  await engine.play();
+  const [tick] = tone.schedule.mock.calls[0];
+  tick(0, 0);
+  expect(tone.hit.mock.calls.map(([hz]) => hz)).toEqual([
+    expect.closeTo(2.04394973, 6),
+    expect.closeTo(1046.5022612, 6),
+    expect.closeTo(114.07665022, 6),
+    expect.closeTo(65.44418245, 6),
+  ]);
+  engine.dispose();
 });
 
 test('Stop or disposal cancels a pending Play without a late restart', async () => {
@@ -174,8 +194,8 @@ test('reordering tracks and changing tempo preserve each voice and pitch', async
   expect(tone.hit.mock.contexts[2]).toBe(first);
   expect(tone.hit.mock.contexts[3]).toBe(second);
   expect(tone.hit.mock.calls.slice(2)).toEqual([
-    ['C1', 0.3, 4],
-    ['C2', 0.3, 4.1875],
+    [expect.closeTo(32.70319566, 6), 0.3, 4],
+    [expect.closeTo(65.40639133, 6), 0.3, 4.1875],
   ]);
   expect(tone.disposeVoice).not.toHaveBeenCalled();
   engine.dispose();
@@ -200,7 +220,11 @@ test('only replaced or removed instruments are disposed during a live edit', asy
   expect(tone.disposeVoice.mock.contexts).toContain(tone.hit.mock.contexts[0]);
   tick(4, 0);
   expect(tone.hit.mock.contexts[1]).toMatchObject({ kind: 'metal' });
-  expect(tone.hit).toHaveBeenLastCalledWith('C4', 0.3, 4);
+  expect(tone.hit).toHaveBeenLastCalledWith(
+    expect.closeTo(261.6255653, 6),
+    0.3,
+    4,
+  );
   engine.dispose();
   engine.update(tracks, 120);
   expect(tone.disposeVoice).toHaveBeenCalledTimes(5);
@@ -304,7 +328,9 @@ test('draws rests and notes at their exact audio times across a tempo change and
   engine.update(tracks, 160);
   tick(4, 0);
   tick(4.1875, 1);
-  expect(tone.hit.mock.calls).toEqual([['C1', 0.3, 4]]);
+  expect(tone.hit.mock.calls).toEqual([
+    [expect.closeTo(32.70319566, 6), 0.3, 4],
+  ]);
   expect(onStep).not.toHaveBeenCalled();
   expect(tone.draw.mock.calls.map(([, time]) => time)).toEqual([
     3.75, 4, 4.1875,
@@ -333,13 +359,13 @@ test('Stop clears the playhead and old draws cannot restore it after restart or 
   expect(onStep.mock.calls).toEqual([[null], [0], [null]]);
 });
 
-test('timestamps gestures against audible transport time and loops octave changes on note boundaries', async () => {
+test('timestamps gestures against audible transport time and loops fractional pitch changes on note boundaries', async () => {
   const tracks = createTracks();
   tracks[0].steps.fill(true);
   tracks[0].automation = {
-    octave: [
-      { tick: 0, value: 1 },
-      { tick: 12, value: 3 },
+    pitch: [
+      { tick: 0, value: 0 },
+      { tick: 12, value: 7.13 },
     ],
   };
   const engine = new AudioEngine(tracks, 120);
@@ -352,7 +378,11 @@ test('timestamps gestures against audible transport time and loops octave change
   tick(0, 0);
   tick(0.25, 1);
   tick(4, 0);
-  expect(tone.hit.mock.calls.map(([note]) => note)).toEqual(['C1', 'C3', 'C1']);
+  expect(tone.hit.mock.calls.map(([note]) => note)).toEqual([
+    expect.closeTo(32.70319566, 6),
+    expect.closeTo(49.36875576, 6),
+    expect.closeTo(32.70319566, 6),
+  ]);
   expect(tone.transport.scheduleRepeat).not.toHaveBeenCalled();
   engine.stop();
   expect(engine.getLoopTick()).toBeNull();

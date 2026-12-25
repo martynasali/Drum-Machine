@@ -26,7 +26,7 @@ Each row is a separately testable PR against updated `master`.
 Move Tone.js ownership into `project/src/audio/`. React sends edits and transport commands. The engine starts audio on a user gesture and reads the latest pattern at each scheduled step.
 
 - At 120 BPM, 16 eighth notes loop in four seconds. Editing a future pad or changing tempo during playback preserves position. Verify that unchanged hits never double or disappear.
-- Change the octave on each track. Its instrument type stays the same and other tracks remain unchanged.
+- Change the pitch on each track. Its instrument type stays the same and other tracks remain unchanged.
 - Repeated Play clicks produce one sequence. Stop prevents new hits, lets release tails decay and resets the next Play to step one. Unmounting releases scheduled callbacks, subscriptions and audio nodes.
 
 ### 2. Track state
@@ -68,7 +68,7 @@ Check desktop and mobile layouts and listen to each instrument. Signal measureme
 
 ## Agreed behavior
 
-- Octave transposes each track relative to its starting note. At 1, the tracks play C1, C2, C3 and C2. At 2, each plays one octave higher. The input accepts whole numbers from 0 to 5. Keep the instrument and pitch envelope unchanged.
+- Pitch transposes each track relative to its starting note. At 0, the tracks play C1, C2, C3 and C2. At +12, each plays one octave higher. The range is −48 to +48 semitones with cent precision. Keep the instrument and pitch envelope unchanged.
 - In the mixer, mute takes priority over solo. Multiple tracks can be soloed together. When any solo is active, only soloed, unmuted tracks are audible. Clearing solo preserves mute choices.
 
 ## Deferred

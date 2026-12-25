@@ -4,7 +4,8 @@ import { useStore } from 'zustand';
 import {
   minVolumeDb,
   maxVolumeDb,
-  maxOctave,
+  minPitch,
+  maxPitch,
   valueAt,
   type SequencerStore,
   type Parameter,
@@ -55,20 +56,25 @@ const controls = {
     label: 'Volume',
     min: minVolumeDb,
     max: maxVolumeDb,
-    step: 1,
+    step: 0.1,
     defaultValue: 0,
   },
   pan: {
     label: 'Pan',
     min: -1,
     max: 1,
+    step: 0.001,
+    defaultValue: 0,
+  },
+  pitch: {
+    label: 'Pitch',
+    min: minPitch,
+    max: maxPitch,
     step: 0.01,
     defaultValue: 0,
-    bipolar: true,
   },
-  octave: { label: 'Octave', min: 0, max: maxOctave, step: 1, defaultValue: 1 },
 };
-const parameters: Parameter[] = ['volumeDb', 'pan', 'octave'];
+const parameters: Parameter[] = ['volumeDb', 'pan', 'pitch'];
 
 function MixerChannel({
   store,
@@ -156,30 +162,13 @@ function AutomatedKnob({
   }, [playing, automated]);
   const value =
     playing && automated ? (playback ?? track[param]) : track[param];
-  const percent = Math.round(Math.abs(value) * 100);
-  const direction = value < 0 ? 'Left' : 'Right';
-  const display =
-    param === 'pan'
-      ? value === 0
-        ? 'C'
-        : direction[0] + percent
-      : param === 'volumeDb'
-        ? value + ' dB'
-        : String(value);
   return (
     <div className="parameter">
       <Knob
         {...control}
+        param={param}
         name={name}
         value={value}
-        display={display}
-        valueText={
-          param === 'pan'
-            ? value === 0
-              ? 'Center'
-              : direction + ' ' + percent + '%'
-            : display
-        }
         onChange={(next) => {
           // Keep the controlled input in sync between animation frames.
           setPlayback(next);
