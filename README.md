@@ -17,7 +17,7 @@ Press **Record** to arm, then **Play**, or turn Record on while the pattern runs
 
 Each mixer channel matches a numbered track. Drag up or down, or use the arrow keys. Hold Shift while dragging for finer control. Click a value to type it, then press Enter to apply or Escape to cancel. Double-click a knob to reset it.
 
-- **Pitch** starts at 0, the track’s original note. Drag or use the arrow keys to move in semitones (st). Hold Shift to tune in cents, where 100 cents equals one semitone. Enter `-0.25` to lower a drum by 25 cents or `+12` to raise it one octave. The range is −12 to +48 semitones.
+- **Pitch** starts at 0 (12 o’clock), the track’s original note. Drag or use the arrow keys to move in semitones (st). Hold Shift to tune in cents, where 100 cents equals one semitone. Enter `-0.25` to lower a drum by 25 cents or `+12` to raise it one octave. The dial spans four octaves in each direction (−48 to +48 semitones).
 - **Volume** runs from −60 to 0 dB in 0.1 dB steps and resets to 0 dB.
 - **Pan** runs from L100 to R100 in 0.1% steps and resets to center (**C**). Enter a negative value to pan left.
 

@@ -103,7 +103,7 @@ test('readouts reject extra decimal places and out-of-range pitches', () => {
     ['volume', '-1.23'],
     ['pan', '12.34'],
     ['pitch', '1.555'],
-    ['pitch', '-12.01'],
+    ['pitch', '-48.01'],
     ['pitch', '48.01'],
   ]) {
     const input = screen.getByRole('textbox', {
@@ -121,11 +121,11 @@ test('readouts reject extra decimal places and out-of-range pitches', () => {
 test('pitch accepts signed cent offsets and double-click restores the original pitch', () => {
   render(<App />);
   const { pitch } = controls(1);
-  expect(pitch).toHaveAttribute('min', '-12');
+  expect(pitch).toHaveAttribute('min', '-48');
   expect(pitch).toHaveAttribute('max', '48');
   expect(pitch).toHaveAttribute('step', '0.01');
   const pointer = pitch.closest('.knob')?.querySelector('[data-pointer]');
-  const initial = pointer?.getAttribute('transform');
+  expect(pointer).toHaveAttribute('transform', 'rotate(0)');
   const input = screen.getByRole('textbox', { name: 'Track 1 pitch value' });
   fireEvent.focus(input);
   fireEvent.change(input, { target: { value: '+4.25' } });
@@ -136,24 +136,27 @@ test('pitch accepts signed cent offsets and double-click restores the original p
   fireEvent.focus(input);
   expect(input).toHaveValue('4.25');
   fireEvent.blur(input);
-  expect(pointer).not.toHaveAttribute('transform', initial);
+  expect(pointer).not.toHaveAttribute('transform', 'rotate(0)');
   fireEvent.doubleClick(pitch);
   expect(pitch).toHaveValue('0');
-  expect(pointer).toHaveAttribute('transform', initial);
+  expect(pointer).toHaveAttribute('transform', 'rotate(0)');
 });
 
 test('slow drags can leave both ends of the pitch range', () => {
   render(<App />);
   const { pitch } = controls(1);
+  const indicator = pitch.closest('.knob')?.querySelector('[data-pointer]');
   pitch.setPointerCapture = vi.fn();
   const pointer = (clientY: number) => ({ pointerId: 1, button: 0, clientY });
   fireEvent.pointerDown(pitch, pointer(200));
   fireEvent.pointerMove(pitch, pointer(300));
-  expect(pitch).toHaveValue('-12');
+  expect(pitch).toHaveValue('-48');
+  expect(indicator).toHaveAttribute('transform', 'rotate(-140)');
   for (let y = 299; y >= 290; y--) fireEvent.pointerMove(pitch, pointer(y));
-  expect(pitch).toHaveValue('-9');
+  expect(pitch).toHaveValue('-43');
   fireEvent.pointerMove(pitch, pointer(0));
   expect(pitch).toHaveValue('48');
+  expect(indicator).toHaveAttribute('transform', 'rotate(140)');
   for (let y = 1; y <= 10; y++) fireEvent.pointerMove(pitch, pointer(y));
-  expect(pitch).toHaveValue('45');
+  expect(pitch).toHaveValue('43');
 });

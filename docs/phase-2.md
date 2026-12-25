@@ -68,7 +68,7 @@ Check desktop and mobile layouts and listen to each instrument. Signal measureme
 
 ## Agreed behavior
 
-- Pitch transposes each track relative to its starting note. At 0, the tracks play C1, C2, C3 and C2. At +12, each plays one octave higher. The range is −12 to +48 semitones with cent precision. Keep the instrument and pitch envelope unchanged.
+- Pitch transposes each track relative to its starting note. At 0, the tracks play C1, C2, C3 and C2. At +12, each plays one octave higher. The range is −48 to +48 semitones with cent precision. Keep the instrument and pitch envelope unchanged.
 - In the mixer, mute takes priority over solo. Multiple tracks can be soloed together. When any solo is active, only soloed, unmuted tracks are audible. Clearing solo preserves mute choices.
 
 ## Deferred

@@ -60,18 +60,18 @@ test('rejects invalid edits and falls back to 100 BPM for invalid tempo', () => 
   setTempo(120);
   setTempo(NaN);
   expect(store.getState().tempo).toBe(100);
-  for (const pitch of [-12.01, 48.01, 1.001, NaN, Infinity])
+  for (const pitch of [-48.01, 48.01, 1.001, NaN, Infinity])
     setPitch(tracks[0].id, pitch);
   toggleStep(tracks[0].id, 16);
   toggleStep('unknown', 0);
   expect(store.getState().tracks).toBe(tracks);
 });
 
-test('pitch spans five octaves in cents relative to the original note', () => {
+test('pitch supports cent offsets up to four octaves either side of the original note', () => {
   const store = createSequencerStore();
   const { tracks, setPitch, toggleRecording, editParameter } = store.getState();
   const { id } = tracks[0];
-  for (const pitch of [-12, 48, 0.01, -0.29]) {
+  for (const pitch of [-48, 48, 0.01, -0.29]) {
     setPitch(id, pitch);
     expect(store.getState().tracks[0].pitch).toBe(pitch);
   }

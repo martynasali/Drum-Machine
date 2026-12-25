@@ -125,7 +125,7 @@ test('one eighth-note clock reads live edits and forwards the exact audio time',
 
 test('every instrument plays its transposed frequency including single cents', async () => {
   const tracks = createTracks();
-  const offsets = [-12, 48, -2.37, 0.01];
+  const offsets = [-48, 48, -2.37, 0.01];
   tracks.forEach((track, i) => {
     track.steps[0] = true;
     track.pitch = offsets[i];
@@ -135,7 +135,7 @@ test('every instrument plays its transposed frequency including single cents', a
   const [tick] = tone.schedule.mock.calls[0];
   tick(0, 0);
   expect(tone.hit.mock.calls.map(([hz]) => hz)).toEqual([
-    expect.closeTo(16.35159783, 6),
+    expect.closeTo(2.04394973, 6),
     expect.closeTo(1046.5022612, 6),
     expect.closeTo(114.07665022, 6),
     expect.closeTo(65.44418245, 6),

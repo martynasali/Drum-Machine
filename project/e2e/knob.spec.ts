@@ -102,13 +102,13 @@ test('pitch preserves cent offsets when switching between fine and semitone edit
   const y = box.y + box.height / 2;
   await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, y - 11);
+  await page.mouse.move(x, y - 6);
   await expect(pitch).toHaveValue('3');
   await page.keyboard.down('Shift');
-  await page.mouse.move(x, y - 12);
+  await page.mouse.move(x, y - 7);
   await expect(pitch).toHaveValue('3.01');
   await page.keyboard.up('Shift');
-  await page.mouse.move(x, y - 22);
+  await page.mouse.move(x, y - 13);
   await page.mouse.up();
   await expect(pitch).toHaveValue('6.01');
   await pitch.press('ArrowDown');
